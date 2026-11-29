@@ -15666,7 +15666,7 @@ void pc_attendance_claim_reward( map_session_data* sd ){
 
 	intif_Mail_send(0, &msg);
 
-	clif_attendence_response( sd, attendance_counter );
+	clif_attendence_response( *sd, attendance_counter );
 }
 
 /**
@@ -15948,6 +15948,10 @@ void pc_macro_reporter_area_select(map_session_data &sd, const int16 x, const in
  */
 void pc_macro_reporter_process(map_session_data &sd, int32 reporter_account_id) {
 	if (captcha_db.empty())
+		return;
+
+	// A captcha is already open
+	if (sd.macro_detect.timer != INVALID_TIMER)
 		return;
 
 	// Pick a random image from the database.
