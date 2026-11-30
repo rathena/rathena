@@ -419,6 +419,14 @@ struct status_change_data {
 	t_tick tick; //Remaining duration.
 };
 
+// Account-zero rows above this type boundary store HUD duration metadata in sc_data.
+constexpr unsigned int status_change_display_type_base = 0x8000;
+
+// The optional HUD duration array follows the status entries so older peers can read them.
+constexpr size_t status_change_data_packet_size(size_t count, bool include_display_durations = false) {
+	return 14 + count * (sizeof(status_change_data) + (include_display_durations ? sizeof(t_tick) : 0));
+}
+
 #define MAX_BONUS_SCRIPT_LENGTH 512
 struct bonus_script_data {
 	char script_str[MAX_BONUS_SCRIPT_LENGTH]; //< Script string
