@@ -3431,6 +3431,7 @@ void pc_delautobonus(map_session_data &sd, std::vector<std::shared_ptr<s_autobon
 
 	while( it != bonus.end() ){
 		std::shared_ptr<s_autobonus> b = *it;
+		bool keep = restore;
 
 		if( b->active != INVALID_TIMER && restore && b->bonus_script != nullptr ){
 			uint32 equip_pos_idx = 0;
@@ -3445,11 +3446,11 @@ void pc_delautobonus(map_session_data &sd, std::vector<std::shared_ptr<s_autobon
 				script_run_autobonus(b->bonus_script, &sd, b->pos);
 			}else{
 				// Not all required items equipped anymore
-				restore = false;
+				keep = false;
 			}
 		}
 
-		if( restore ){
+		if( keep ){
 			it++;
 			continue;
 		}
@@ -12292,7 +12293,9 @@ static void pc_deleteautobonus( std::vector<std::shared_ptr<s_autobonus>>& bonus
 	while( it != bonus.end() ){
 		std::shared_ptr<s_autobonus> b = *it;
 
-		if( ( b->pos & position ) != b->pos ){
+		// A combo autobonus carries the positions of every item of the combo:
+		// removing any one of them breaks the combo, so the autobonus has to go
+		if( ( b->pos & position ) == 0 ){
 			it++;
 			continue;
 		}
