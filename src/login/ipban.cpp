@@ -64,26 +64,26 @@ bool ipban_check(uint32 ip) {
 }
 
 /**
- * Log a failed attempt.
- *  Also bans the user if too many failed attempts are made.
- * @param ip: ipv4 ip to record the failure
+ * Creates an ipv4 ban entry.
+ * 
+ * @param ip ipv4 address to ban
+ * @param minutes how many minutes this ipv4 address will be banned
+ * @param reason why this ipv4 address was banned
  */
-void ipban_log(uint32 ip) {
-	unsigned long failures;
-
-	if( !login_config.ipban )
-		return;// ipban disabled
-
-	failures = loginlog_failedattempts(ip, login_config.dynamic_pass_failure_ban_interval);// how many times failed account? in one ip.
-
-	// if over the limit, add a temporary ban entry
-	if( failures >= login_config.dynamic_pass_failure_ban_limit )
-	{
-		uint8* p = (uint8*)&ip;
-		if( SQL_ERROR == Sql_Query(sql_handle, "INSERT INTO `%s`(`list`,`btime`,`rtime`,`reason`) VALUES ('%u.%u.%u.*', NOW() , NOW() +  INTERVAL %d MINUTE ,'Password error ban')",
-			ipban_table.c_str(), p[3], p[2], p[1], login_config.dynamic_pass_failure_ban_duration) )
-			Sql_ShowDebug(sql_handle);
+bool ipban_create( uint32 ip, uint32 minutes, const char* reason ){
+	if( !login_config.ipban ){
+		// ipban disabled
+		return false;
 	}
+
+	uint8* p = (uint8*)&ip;
+	if( SQL_ERROR == Sql_Query(sql_handle, "INSERT INTO `%s`(`list`,`btime`,`rtime`,`reason`) VALUES ('%u.%u.%u.*', NOW(), NOW() +  INTERVAL %d MINUTE, '%s')",
+		ipban_table.c_str(), p[3], p[2], p[1], minutes, reason ) ){
+		Sql_ShowDebug(sql_handle);
+		return false;
+	}
+
+	return true;
 }
 
 /**

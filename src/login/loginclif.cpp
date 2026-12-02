@@ -219,8 +219,15 @@ static void logclif_auth_failed(struct login_session_data* sd, int32 result) {
 		    login_log(ip, sd->userid, result, msg_txt(22)); //unknow error
 	}
 
-	if( (result == 0 || result == 1) && login_config.dynamic_pass_failure_ban )
-		ipban_log(ip); // log failed password attempt
+	if( ( result == 0 || result == 1 ) && login_config.dynamic_pass_failure_ban ){
+		// How many times one ip has failed to login?
+		unsigned long failures = loginlog_failedattempts(ip, login_config.dynamic_pass_failure_ban_interval);
+
+		// if over the limit, add a temporary ban entry
+		if( failures >= login_config.dynamic_pass_failure_ban_limit && !ipban_create( ip, login_config.dynamic_pass_failure_ban_duration, "Password error ban" ) ){
+			ShowError( "Failed to create an ipban entry for ''\n", ip2str( ip, nullptr ) );
+		}
+	}
 
 	// 6 = You are prohibited to log in until %s
 	if( result == 6 ){

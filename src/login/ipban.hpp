@@ -13,12 +13,7 @@
  */
 bool ipban_check(uint32 ip);
 
-/**
- * Log a failed attempt.
- *  Also bans the user if too many failed attempts are made.
- * @param ip: ipv4 ip to record the failure
- */
-void ipban_log(uint32 ip);
+bool ipban_create( uint32 ip, uint32 minutes, const char* reason );
 
 /**
  * Read configuration options.
