@@ -1243,6 +1243,14 @@ static int32 connect_check_(uint32 ip)
 		break;
 	}
 
+	if( connect_ok != 0 && ipban_check( ip ) ){
+		if( access_debug ){
+			ShowWarning( "connect_check_: '%s' is banned\n", ip2str( ip, nullptr ) );
+		}
+
+		connect_ok = 0; // Reject
+	}
+
 	// If not rejected yet, check the DNS Blacklists
 	if( connect_ok != 0 && connect_check_dnsbl( ip ) ){
 		connect_ok = 0; // Reject

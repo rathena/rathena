@@ -525,16 +525,6 @@ int32 logclif_parse(int32 fd) {
 	}
 
 	if( sd == nullptr ){
-		// Perform ip-ban check
-		if( ipban_check( ipl ) ){
-			ShowStatus("Connection refused: IP isn't authorised (deny/allow, ip: %s).\n", ip);
-			login_log(ipl, "unknown", -3, "ip banned");
-
-			logclif_auth_failed( fd, 3 ); // 3 = Rejected from Server
-
-			set_eof(fd);
-			return 0;
-		}
 		// create a session for this new connection
 		CREATE(session[fd]->session_data, struct login_session_data, 1);
 		sd = (struct login_session_data*)session[fd]->session_data;
