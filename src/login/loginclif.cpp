@@ -224,8 +224,13 @@ static void logclif_auth_failed(struct login_session_data* sd, int32 result) {
 		unsigned long failures = loginlog_failedattempts(ip, login_config.dynamic_pass_failure_ban_interval);
 
 		// if over the limit, add a temporary ban entry
-		if( failures >= login_config.dynamic_pass_failure_ban_limit && !ipban_create( ip, "Password error ban", login_config.dynamic_pass_failure_ban_duration ) ){
-			ShowError( "Failed to create an ipban entry for ''\n", ip2str( ip ) );
+		if( failures >= login_config.dynamic_pass_failure_ban_limit ){
+			if( ipban_create( ip, "Password error ban", login_config.dynamic_pass_failure_ban_duration ) ){
+				set_eof( fd );
+				return;
+			}else{
+				ShowError( "Failed to create an ipban entry for '%s'\n", ip2str( ip ) );
+			}
 		}
 	}
 
