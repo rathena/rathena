@@ -13,7 +13,7 @@
  */
 bool ipban_check(uint32 ip);
 
-bool ipban_create( uint32 ip, uint32 minutes, const char* reason );
+bool ipban_create( uint32 ip, const char* reason, uint32 minutes = 0 );
 
 /**
  * Read configuration options.

@@ -68,10 +68,10 @@ bool ipban_check(uint32 ip) {
  * Creates an ipv4 ban entry.
  * 
  * @param ip ipv4 address to ban
- * @param minutes how many minutes this ipv4 address will be banned
  * @param reason why this ipv4 address was banned
+ * @param minutes how many minutes this ipv4 address will be banned
  */
-bool ipban_create( uint32 ip, uint32 minutes, const char* reason ){
+bool ipban_create( uint32 ip, const char* reason, uint32 minutes ){
 	if( !ipban_enabled ){
 		// ipban disabled
 		return false;
