@@ -69,7 +69,7 @@ bool ipban_check(uint32 ip) {
  * 
  * @param ip ipv4 address to ban
  * @param reason why this ipv4 address was banned
- * @param minutes how many minutes this ipv4 address will be banned
+ * @param minutes how many minutes this ipv4 address will be banned or 0 for unlimited
  */
 bool ipban_create( uint32 ip, const char* reason, uint32 minutes ){
 	if( !ipban_enabled ){
@@ -77,11 +77,19 @@ bool ipban_create( uint32 ip, const char* reason, uint32 minutes ){
 		return false;
 	}
 
-	uint8* p = (uint8*)&ip;
-	if( SQL_ERROR == Sql_Query(sql_handle, "INSERT INTO `%s`(`list`,`btime`,`rtime`,`reason`) VALUES ('%u.%u.%u.%u', NOW(), NOW() +  INTERVAL %d MINUTE, '%s')",
-		ipban_table.c_str(), p[3], p[2], p[1], p[0], minutes, reason ) ){
-		Sql_ShowDebug(sql_handle);
-		return false;
+	// Unlimited ban
+	if( minutes == 0 ){
+		if( SQL_ERROR == Sql_Query( sql_handle, "INSERT INTO `%s`(`list`,`btime`,`rtime`,`reason`) VALUES ('%s', NOW(), '9999-12-31 23:59:59', '%s')",
+			ipban_table.c_str(), ip2str( ip ), reason ) ){
+			Sql_ShowDebug( sql_handle );
+			return false;
+		}
+	}else{
+		if( SQL_ERROR == Sql_Query( sql_handle, "INSERT INTO `%s`(`list`,`btime`,`rtime`,`reason`) VALUES ('%s', NOW(), NOW() +  INTERVAL %d MINUTE, '%s')",
+			ipban_table.c_str(), ip2str( ip ), minutes, reason ) ){
+			Sql_ShowDebug( sql_handle );
+			return false;
+		}
 	}
 
 	return true;
