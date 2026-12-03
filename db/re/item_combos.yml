@@ -21835,7 +21835,7 @@ Body:
           - Astraea_Helm_TW    # 400075
     Script: |
       .@r = getequiprefinerycnt(EQI_HEAD_TOP) + getequiprefinerycnt(EQI_ARMOR) + getequiprefinerycnt(EQI_GARMENT) + getequiprefinerycnt(EQI_SHOES);
-      if (BaseClass == Job_Arch_Bishop && .@r >= 48) {
+      if (eaclass()&EAJL_THIRD && BaseJob == Job_Priest && .@r >= 48) {
          skill "MG_ENERGYCOAT",1;
       }
   - Combos:
@@ -21902,7 +21902,7 @@ Body:
           - Yoichi_Muffler    # 20816
           - Imuke_Upper_Shield    # 28910
     Script: |
-      if (BaseClass == Job_Ranger) {
+      if (eaclass()&EAJL_THIRD && BaseJob == Job_Hunter) {
          bonus bLongAtkDef,-35;
       }
   - Combos:
@@ -22102,7 +22102,7 @@ Body:
           - Heaven_Cage    # 5932
           - Ixion_Wing_S    # 18129
     Script: |
-      if (BaseClass == Job_Ranger) {
+      if (eaclass()&EAJL_THIRD && BaseJob == Job_Hunter) {
          bonus2 bSkillAtk,"HT_BLITZBEAT",5*getequiprefinerycnt(EQI_HAND_R);
       }
   - Combos:
@@ -44174,7 +44174,7 @@ Body:
           - CandyCaneRod    # 26110
           - Tiara_Norte_BR    # 400467
     Script: |
-      if (BaseClass == Job_SuperNovice) {
+      if (BaseJob == Job_SuperNovice) {
          skill "WL_SOULEXPANSION",5;
          bonus2 bSkillAtk,"WL_SOULEXPANSION",7*(getequiprefinerycnt(EQI_HAND_R)/2);
       }
@@ -44231,7 +44231,7 @@ Body:
           - Star_Dust_Blade_    # 13446
           - Tiara_Sul_BR    # 400470
     Script: |
-      if (BaseClass == Job_SuperNovice) {
+      if (BaseJob == Job_SuperNovice) {
          skill "RK_IGNITIONBREAK",5;
          bonus2 bSkillAtk,"RK_IGNITIONBREAK",7*(getequiprefinerycnt(EQI_HAND_R)/2);
       }
@@ -44427,7 +44427,7 @@ Body:
           - Ixion_Wing    # 1737
           - Comp_Heaven_Cage_ROC    # 400411
     Script: |
-      if (BaseJob == Job_Sniper)
+      if (eaclass()&EAJL_THIRD && BaseJob == Job_Hunter)
          bonus2 bSkillAtk,"HT_BLITZBEAT",5*getequiprefinerycnt(EQI_HAND_R);
   - Combos:
       - Combo:
