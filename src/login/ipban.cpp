@@ -5,16 +5,13 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include <common/cbasetypes.hpp>
 #include <common/showmsg.hpp>
 #include <common/sql.hpp>
 #include <common/strlib.hpp>
 #include <common/timer.hpp>
-
-#include "login.hpp"
-#include "loginlog.hpp"
-
 
 std::string ipban_db_hostname = "127.0.0.1";
 uint16 ipban_db_port = 3306;
@@ -23,6 +20,10 @@ std::string ipban_db_password = "";
 std::string ipban_db_database = "ragnarok";
 std::string ipban_codepage = "";
 std::string ipban_table = "ipbanlist";
+/// perform IP blocking (via contents of `ipbanlist`)?
+bool ipban_enabled = true;
+/// interval (in seconds) to clean up expired IP bans
+static uint32 ipban_cleanup_interval = 60;
 
 // globals
 static Sql* sql_handle = nullptr;
@@ -42,7 +43,7 @@ bool ipban_check(uint32 ip) {
 	char* data = nullptr;
 	int32 matches;
 
-	if( !login_config.ipban )
+	if( !ipban_enabled )
 		return false;// ipban disabled
 
 	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT count(*) FROM `%s` WHERE `rtime` > NOW() AND (`list` = '%u.*.*.*' OR `list` = '%u.%u.*.*' OR `list` = '%u.%u.%u.*' OR `list` = '%u.%u.%u.%u')",
@@ -71,7 +72,7 @@ bool ipban_check(uint32 ip) {
  * @param reason why this ipv4 address was banned
  */
 bool ipban_create( uint32 ip, uint32 minutes, const char* reason ){
-	if( !login_config.ipban ){
+	if( !ipban_enabled ){
 		// ipban disabled
 		return false;
 	}
@@ -97,7 +98,7 @@ bool ipban_create( uint32 ip, uint32 minutes, const char* reason ){
  * @return 0
  */
 TIMER_FUNC(ipban_cleanup){
-	if( !login_config.ipban )
+	if( !ipban_enabled )
 		return 0;// ipban disabled
 
 	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `rtime` <= NOW()", ipban_table.c_str()) )
@@ -152,19 +153,10 @@ bool ipban_config_read(const char* key, const char* value) {
 			ipban_table = value;
 		else
 		if( strcmpi(key, "enable") == 0 )
-			login_config.ipban = (config_switch(value) != 0);
+			ipban_enabled = (config_switch(value) != 0);
 		else
-		if( strcmpi(key, "dynamic_pass_failure_ban") == 0 )
-			login_config.dynamic_pass_failure_ban = (config_switch(value) != 0);
-		else
-		if( strcmpi(key, "dynamic_pass_failure_ban_interval") == 0 )
-			login_config.dynamic_pass_failure_ban_interval = atoi(value);
-		else
-		if( strcmpi(key, "dynamic_pass_failure_ban_limit") == 0 )
-			login_config.dynamic_pass_failure_ban_limit = atoi(value);
-		else
-		if( strcmpi(key, "dynamic_pass_failure_ban_duration") == 0 )
-			login_config.dynamic_pass_failure_ban_duration = atoi(value);
+		if( strcmpi(key, "cleanup_interval") == 0 )
+			ipban_cleanup_interval = (uint32)atoi(value);
 		else
 			return false;// not found
 		return true;
@@ -183,7 +175,7 @@ bool ipban_config_read(const char* key, const char* value) {
 void ipban_init(void) {
 	ipban_inited = true;
 
-	if( !login_config.ipban )
+	if( !ipban_enabled )
 		return;// ipban disabled
 
 	// establish connections
@@ -202,10 +194,10 @@ void ipban_init(void) {
 	if( !ipban_codepage.empty() && SQL_ERROR == Sql_SetEncoding(sql_handle, ipban_codepage.c_str()) )
 		Sql_ShowDebug(sql_handle);
 
-	if( login_config.ipban_cleanup_interval > 0 )
+	if( ipban_cleanup_interval > 0 )
 	{ // set up periodic cleanup of connection history and active bans
 		add_timer_func_list(ipban_cleanup, "ipban_cleanup");
-		cleanup_timer_id = add_timer_interval(gettick()+10, ipban_cleanup, 0, 0, login_config.ipban_cleanup_interval*1000);
+		cleanup_timer_id = add_timer_interval(gettick()+10, ipban_cleanup, 0, 0, ipban_cleanup_interval*1000);
 	} else // make sure it gets cleaned up on login-server start regardless of interval-based cleanups
 		ipban_cleanup(0,0,0,0);
 }
@@ -215,10 +207,10 @@ void ipban_init(void) {
  * Launched at login-serv end, cleanup db connection or other thing here.
  */
 void ipban_final(void) {
-	if( !login_config.ipban )
+	if( !ipban_enabled )
 		return;// ipban disabled
 
-	if( login_config.ipban_cleanup_interval > 0 )
+	if( ipban_cleanup_interval > 0 )
 		// release data
 		delete_timer(cleanup_timer_id, ipban_cleanup);
 

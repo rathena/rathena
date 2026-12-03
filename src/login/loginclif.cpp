@@ -526,8 +526,7 @@ int32 logclif_parse(int32 fd) {
 
 	if( sd == nullptr ){
 		// Perform ip-ban check
-		if( login_config.ipban && ipban_check(ipl) )
-		{
+		if( ipban_check( ipl ) ){
 			ShowStatus("Connection refused: IP isn't authorised (deny/allow, ip: %s).\n", ip);
 			login_log(ipl, "unknown", -3, "ip banned");
 

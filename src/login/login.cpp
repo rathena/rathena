@@ -635,8 +635,6 @@ bool login_config_read(const char* cfgName, bool normal) {
 			login_config.allowed_regs = atoi(w2);
 		else if(!strcmpi(w1, "time_allowed"))
 			login_config.time_allowed = atoi(w2);
-		else if(!strcmpi(w1, "ipban_cleanup_interval"))
-			login_config.ipban_cleanup_interval = (uint32)atoi(w2);
 		else if(!strcmpi(w1, "ip_sync_interval"))
 			login_config.ip_sync_interval = (uint32)1000*60*atoi(w2); //w2 comes in minutes.
 		else if(!strcmpi(w1, "client_hash_check"))
@@ -689,6 +687,14 @@ bool login_config_read(const char* cfgName, bool normal) {
 				login_config.char_per_account = MIN_CHARS;
 			}
 		}
+		else if( strcmpi(w1, "dynamic_pass_failure_ban") == 0 )
+			login_config.dynamic_pass_failure_ban = (config_switch(w2) != 0);
+		else if( strcmpi(w1, "dynamic_pass_failure_ban_interval") == 0 )
+			login_config.dynamic_pass_failure_ban_interval = atoi(w2);
+		else if( strcmpi(w1, "dynamic_pass_failure_ban_limit") == 0 )
+			login_config.dynamic_pass_failure_ban_limit = atoi(w2);
+		else if( strcmpi(w1, "dynamic_pass_failure_ban_duration") == 0 )
+			login_config.dynamic_pass_failure_ban_duration = atoi(w2);
 #ifdef VIP_ENABLE
 		else if(strcmpi(w1,"vip_group")==0)
 			login_config.vip_sys.group = cap_value(atoi(w2),0,99);
@@ -727,7 +733,6 @@ bool login_config_read(const char* cfgName, bool normal) {
 void login_set_defaults() {
 	login_config.login_ip = INADDR_ANY;
 	login_config.login_port = 6900;
-	login_config.ipban_cleanup_interval = 60;
 	login_config.ip_sync_interval = 0;
 	login_config.log_login = true;
 	safestrncpy(login_config.date_format, "%Y-%m-%d %H:%M:%S", sizeof(login_config.date_format));
@@ -744,7 +749,6 @@ void login_set_defaults() {
 	login_config.group_id_to_connect = -1;
 	login_config.min_group_id_to_connect = -1;
 
-	login_config.ipban = true;
 	login_config.dynamic_pass_failure_ban = true;
 	login_config.dynamic_pass_failure_ban_interval = 5;
 	login_config.dynamic_pass_failure_ban_limit = 7;
