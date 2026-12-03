@@ -9,6 +9,7 @@
 
 #include "cbasetypes.hpp"
 #include "showmsg.hpp"
+#include "socket.hpp"
 #include "sql.hpp"
 #include "strlib.hpp"
 #include "timer.hpp"
@@ -39,15 +40,14 @@ TIMER_FUNC(ipban_cleanup);
  * @return true if found or error, false if not in list
  */
 bool ipban_check(uint32 ip) {
-	uint8* p = (uint8*)&ip;
 	char* data = nullptr;
 	int32 matches;
 
 	if( !ipban_enabled )
 		return false;// ipban disabled
 
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT count(*) FROM `%s` WHERE `rtime` > NOW() AND (`list` = '%u.*.*.*' OR `list` = '%u.%u.*.*' OR `list` = '%u.%u.%u.*' OR `list` = '%u.%u.%u.%u')",
-		ipban_table.c_str(), p[3], p[3], p[2], p[3], p[2], p[1], p[3], p[2], p[1], p[0]) )
+	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT count(*) FROM `%s` WHERE `rtime` > NOW() AND `list` = '%s'",
+		ipban_table.c_str(), ip2str( ip, nullptr ) ) )
 	{
 		Sql_ShowDebug(sql_handle);
 		// close connection because we can't verify their connectivity.
