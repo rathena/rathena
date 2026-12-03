@@ -47,7 +47,7 @@ bool ipban_check(uint32 ip) {
 		return false;// ipban disabled
 
 	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT count(*) FROM `%s` WHERE `rtime` > NOW() AND `list` = '%s'",
-		ipban_table.c_str(), ip2str( ip, nullptr ) ) )
+		ipban_table.c_str(), ip2str( ip ) ) )
 	{
 		Sql_ShowDebug(sql_handle);
 		// close connection because we can't verify their connectivity.

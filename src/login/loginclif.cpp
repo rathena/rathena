@@ -225,7 +225,7 @@ static void logclif_auth_failed(struct login_session_data* sd, int32 result) {
 
 		// if over the limit, add a temporary ban entry
 		if( failures >= login_config.dynamic_pass_failure_ban_limit && !ipban_create( ip, "Password error ban", login_config.dynamic_pass_failure_ban_duration ) ){
-			ShowError( "Failed to create an ipban entry for ''\n", ip2str( ip, nullptr ) );
+			ShowError( "Failed to create an ipban entry for ''\n", ip2str( ip ) );
 		}
 	}
 

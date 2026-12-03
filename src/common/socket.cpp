@@ -1169,7 +1169,7 @@ static bool connect_check_dnsbl( uint32 ip ){
 
 		if( host2ip( ip_dnsbl ) ){
 			if( access_debug ){
-				ShowWarning( "connect_check_dnsbl: '%s' is blacklisted on '%s'\n", ip2str( ip, nullptr ), dnsbl_server.c_str() );
+				ShowWarning( "connect_check_dnsbl: '%s' is blacklisted on '%s'\n", ip2str( ip ), dnsbl_server.c_str() );
 			}
 
 			return true;
@@ -1248,7 +1248,7 @@ static int32 connect_check_(uint32 ip)
 
 	if( connect_ok != 0 && ipban_check( ip ) ){
 		if( access_debug ){
-			ShowWarning( "connect_check_: '%s' is banned\n", ip2str( ip, nullptr ) );
+			ShowWarning( "connect_check_: '%s' is banned\n", ip2str( ip ) );
 		}
 
 		connect_ok = 0; // Reject

@@ -587,8 +587,7 @@ bool login_config_read(const char* cfgName, bool normal) {
 			if( !strcmpi(w1, "bind_ip") ) {
 				login_config.login_ip = host2ip(w2);
 				if( login_config.login_ip ) {
-					char ip_str[16];
-					ShowStatus("Login server binding IP address : %s -> %s\n", w2, ip2str(login_config.login_ip, ip_str));
+					ShowStatus("Login server binding IP address : %s -> %s\n", w2, ip2str(login_config.login_ip));
 				}
 			}
 			else if( !strcmpi(w1, "login_port") )

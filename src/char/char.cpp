@@ -2956,16 +2956,14 @@ bool char_config_read(const char* cfgName, bool normal){
 			} else if (strcmpi(w1, "char_ip") == 0) {
 				charserv_config.char_ip = host2ip(w2);
 				if (charserv_config.char_ip) {
-					char ip_str[16];
 					safestrncpy(charserv_config.char_ip_str, w2, sizeof(charserv_config.char_ip_str));
-					ShowStatus("Character server IP address : %s -> %s\n", w2, ip2str(charserv_config.char_ip, ip_str));
+					ShowStatus("Character server IP address : %s -> %s\n", w2, ip2str(charserv_config.char_ip));
 				}
 			} else if (strcmpi(w1, "bind_ip") == 0) {
 				charserv_config.bind_ip = host2ip(w2);
 				if (charserv_config.bind_ip) {
-					char ip_str[16];
 					safestrncpy(charserv_config.bind_ip_str, w2, sizeof(charserv_config.bind_ip_str));
-					ShowStatus("Character server binding IP address : %s -> %s\n", w2, ip2str(charserv_config.bind_ip, ip_str));
+					ShowStatus("Character server binding IP address : %s -> %s\n", w2, ip2str(charserv_config.bind_ip));
 				}
 			} else if (strcmpi(w1, "char_port") == 0) {
 				charserv_config.char_port = atoi(w2);

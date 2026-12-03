@@ -1691,7 +1691,7 @@ int32 chclif_parse(int32 fd) {
 						return 0;
 					}else{
 						// Unknown packet received
-						ShowError( "chclif_parse: Received unknown packet " CL_WHITE "0x%x" CL_RESET " from ip '" CL_WHITE "%s" CL_RESET "'! Disconnecting!\n", cmd, ip2str( ipl, nullptr ) );
+						ShowError( "chclif_parse: Received unknown packet " CL_WHITE "0x%x" CL_RESET " from ip '" CL_WHITE "%s" CL_RESET "'! Disconnecting!\n", cmd, ip2str( ipl ) );
 						set_eof( fd );
 						return 0;
 					}
