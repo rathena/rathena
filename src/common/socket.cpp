@@ -1168,7 +1168,10 @@ static bool connect_check_dnsbl( uint32 ip ){
 		sprintf( ip_dnsbl, "%s.%s", reverse_ip, dnsbl_server.c_str() );
 
 		if( host2ip( ip_dnsbl ) ){
-			ShowWarning( "connect_check_dnsbl: '%s' is blacklisted on '%s'\n", ip2str( ip, nullptr ), dnsbl_server.c_str() );
+			if( access_debug ){
+				ShowWarning( "connect_check_dnsbl: '%s' is blacklisted on '%s'\n", ip2str( ip, nullptr ), dnsbl_server.c_str() );
+			}
+
 			return true;
 		}
 	}
