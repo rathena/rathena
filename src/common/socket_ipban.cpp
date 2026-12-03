@@ -78,8 +78,8 @@ bool ipban_create( uint32 ip, uint32 minutes, const char* reason ){
 	}
 
 	uint8* p = (uint8*)&ip;
-	if( SQL_ERROR == Sql_Query(sql_handle, "INSERT INTO `%s`(`list`,`btime`,`rtime`,`reason`) VALUES ('%u.%u.%u.*', NOW(), NOW() +  INTERVAL %d MINUTE, '%s')",
-		ipban_table.c_str(), p[3], p[2], p[1], minutes, reason ) ){
+	if( SQL_ERROR == Sql_Query(sql_handle, "INSERT INTO `%s`(`list`,`btime`,`rtime`,`reason`) VALUES ('%u.%u.%u.%u', NOW(), NOW() +  INTERVAL %d MINUTE, '%s')",
+		ipban_table.c_str(), p[3], p[2], p[1], p[0], minutes, reason ) ){
 		Sql_ShowDebug(sql_handle);
 		return false;
 	}
