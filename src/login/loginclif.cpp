@@ -12,12 +12,12 @@
 #include <common/random.hpp>
 #include <common/showmsg.hpp> //show notice
 #include <common/socket.hpp> //wfifo session
+#include <common/socket_ipban.hpp> //ipban_check
 #include <common/strlib.hpp> //safeprint
 #include <common/timer.hpp> //difftick
 #include <common/utils.hpp>
 
 #include "account.hpp"
-#include "ipban.hpp" //ipban_check
 #include "login.hpp"
 #include "loginchrif.hpp"
 #include "loginlog.hpp"

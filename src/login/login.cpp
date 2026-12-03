@@ -25,7 +25,6 @@
 #include <config/core.hpp>
 
 #include "account.hpp"
-#include "ipban.hpp"
 #include "loginchrif.hpp"
 #include "loginclif.hpp"
 #include "logincnslif.hpp"
@@ -718,7 +717,6 @@ bool login_config_read(const char* cfgName, bool normal) {
 			if (accounts && accounts->set_property(accounts, w1, w2))
 				continue;
 			// try others
-			ipban_config_read(w1, w2);
 			loginlog_config_read(w1, w2);
 		}
 	}
@@ -798,7 +796,6 @@ void LoginServer::finalize(){
 		loginlog_final();
 
 	do_final_msg();
-	ipban_final();
 	do_final_loginclif();
 	do_final_logincnslif();
 
@@ -851,9 +848,6 @@ bool LoginServer::initialize( int32 argc, char* argv[] ){
 	// initialize logging
 	if( login_config.log_login )
 		loginlog_init();
-
-	// initialize static and dynamic ipban system
-	ipban_init();
 
 	add_timer_func_list(login_waiting_disconnect_timer, "waiting_disconnect_timer");
 

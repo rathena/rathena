@@ -1,17 +1,17 @@
 // Copyright (c) rAthena Dev Teams - Licensed under GNU GPL
 // For more information, see LICENCE in the main folder
 
-#include "ipban.hpp"
+#include "socket_ipban.hpp"
 
 #include <cstdlib>
 #include <cstring>
 #include <string>
 
-#include <common/cbasetypes.hpp>
-#include <common/showmsg.hpp>
-#include <common/sql.hpp>
-#include <common/strlib.hpp>
-#include <common/timer.hpp>
+#include "cbasetypes.hpp"
+#include "showmsg.hpp"
+#include "sql.hpp"
+#include "strlib.hpp"
+#include "timer.hpp"
 
 std::string ipban_db_hostname = "127.0.0.1";
 uint16 ipban_db_port = 3306;

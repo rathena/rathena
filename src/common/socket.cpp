@@ -47,6 +47,7 @@
 #include "malloc.hpp"
 #include "mmo.hpp"
 #include "showmsg.hpp"
+#include "socket_ipban.hpp"
 #include "strlib.hpp"
 #include "timer.hpp"
 
@@ -1444,8 +1445,9 @@ int32 socket_config_read(const char* cfgName)
 #endif
 		else if (!strcmpi(w1, "import"))
 			socket_config_read(w2);
-		else
-			ShowWarning("Unknown setting '%s' in file %s\n", w1, cfgName);
+		else{
+			ipban_config_read( w1, w2 );
+		}
 	}
 
 	fclose(fp);
@@ -1457,6 +1459,8 @@ void socket_final(void)
 {
 	int32 i;
 #ifndef MINICORE
+	ipban_final();
+
 	ConnectHistory* hist;
 	ConnectHistory* next_hist;
 
@@ -1698,6 +1702,9 @@ void socket_init(void)
 	create_session(0, null_recv, null_send, null_parse); //FIXME this is causing leak
 
 #ifndef MINICORE
+	// initialize static and dynamic ipban system
+	ipban_init();
+
 	// Delete old connection history every 5 minutes
 	memset(connect_history, 0, sizeof(connect_history));
 	add_timer_func_list(connect_check_clear, "connect_check_clear");

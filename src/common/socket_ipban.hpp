@@ -1,10 +1,10 @@
 // Copyright (c) rAthena Dev Teams - Licensed under GNU GPL
 // For more information, see LICENCE in the main folder
 
-#ifndef IPBAN_HPP
-#define IPBAN_HPP
+#ifndef SOCKET_IPBAN_HPP
+#define SOCKET_IPBAN_HPP
 
-#include <common/cbasetypes.hpp>
+#include "cbasetypes.hpp"
 
 /**
  * Check if ip is in the active bans list.
@@ -35,4 +35,4 @@ void ipban_init(void);
  */
 void ipban_final(void);
 
-#endif /* IPBAN_HPP */
+#endif /* SOCKET_IPBAN_HPP */
