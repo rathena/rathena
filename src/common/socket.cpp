@@ -47,6 +47,7 @@
 #include "malloc.hpp"
 #include "mmo.hpp"
 #include "showmsg.hpp"
+#include "socket_ipban.hpp"
 #include "strlib.hpp"
 #include "timer.hpp"
 
@@ -1167,7 +1168,10 @@ static bool connect_check_dnsbl( uint32 ip ){
 		sprintf( ip_dnsbl, "%s.%s", reverse_ip, dnsbl_server.c_str() );
 
 		if( host2ip( ip_dnsbl ) ){
-			ShowWarning( "connect_check_dnsbl: '%s' is blacklisted on '%s'\n", ip2str( ip, nullptr ), dnsbl_server.c_str() );
+			if( access_debug ){
+				ShowWarning( "connect_check_dnsbl: '%s' is blacklisted on '%s'\n", ip2str( ip ), dnsbl_server.c_str() );
+			}
+
 			return true;
 		}
 	}
@@ -1240,6 +1244,14 @@ static int32 connect_check_(uint32 ip)
 		else
 			connect_ok = 0; // Reject
 		break;
+	}
+
+	if( connect_ok != 0 && ipban_check( ip ) ){
+		if( access_debug ){
+			ShowWarning( "connect_check_: '%s' is banned\n", ip2str( ip ) );
+		}
+
+		connect_ok = 0; // Reject
 	}
 
 	// If not rejected yet, check the DNS Blacklists
@@ -1444,8 +1456,9 @@ int32 socket_config_read(const char* cfgName)
 #endif
 		else if (!strcmpi(w1, "import"))
 			socket_config_read(w2);
-		else
-			ShowWarning("Unknown setting '%s' in file %s\n", w1, cfgName);
+		else{
+			ipban_config_read( w1, w2 );
+		}
 	}
 
 	fclose(fp);
@@ -1457,6 +1470,8 @@ void socket_final(void)
 {
 	int32 i;
 #ifndef MINICORE
+	ipban_final();
+
 	ConnectHistory* hist;
 	ConnectHistory* next_hist;
 
@@ -1698,6 +1713,9 @@ void socket_init(void)
 	create_session(0, null_recv, null_send, null_parse); //FIXME this is causing leak
 
 #ifndef MINICORE
+	// initialize static and dynamic ipban system
+	ipban_init();
+
 	// Delete old connection history every 5 minutes
 	memset(connect_history, 0, sizeof(connect_history));
 	add_timer_func_list(connect_check_clear, "connect_check_clear");

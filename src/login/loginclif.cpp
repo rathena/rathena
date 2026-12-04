@@ -12,12 +12,12 @@
 #include <common/random.hpp>
 #include <common/showmsg.hpp> //show notice
 #include <common/socket.hpp> //wfifo session
+#include <common/socket_ipban.hpp> //ipban_check
 #include <common/strlib.hpp> //safeprint
 #include <common/timer.hpp> //difftick
 #include <common/utils.hpp>
 
 #include "account.hpp"
-#include "ipban.hpp" //ipban_check
 #include "login.hpp"
 #include "loginchrif.hpp"
 #include "loginlog.hpp"
@@ -219,8 +219,20 @@ static void logclif_auth_failed(struct login_session_data* sd, int32 result) {
 		    login_log(ip, sd->userid, result, msg_txt(22)); //unknow error
 	}
 
-	if( (result == 0 || result == 1) && login_config.dynamic_pass_failure_ban )
-		ipban_log(ip); // log failed password attempt
+	if( ( result == 0 || result == 1 ) && login_config.dynamic_pass_failure_ban ){
+		// How many times one ip has failed to login?
+		unsigned long failures = loginlog_failedattempts(ip, login_config.dynamic_pass_failure_ban_interval);
+
+		// if over the limit, add a temporary ban entry
+		if( failures >= login_config.dynamic_pass_failure_ban_limit ){
+			if( ipban_create( ip, "Password error ban", login_config.dynamic_pass_failure_ban_duration ) ){
+				set_eof( fd );
+				return;
+			}else{
+				ShowError( "Failed to create an ipban entry for '%s'\n", ip2str( ip ) );
+			}
+		}
+	}
 
 	// 6 = You are prohibited to log in until %s
 	if( result == 6 ){
@@ -518,17 +530,6 @@ int32 logclif_parse(int32 fd) {
 	}
 
 	if( sd == nullptr ){
-		// Perform ip-ban check
-		if( login_config.ipban && ipban_check(ipl) )
-		{
-			ShowStatus("Connection refused: IP isn't authorised (deny/allow, ip: %s).\n", ip);
-			login_log(ipl, "unknown", -3, "ip banned");
-
-			logclif_auth_failed( fd, 3 ); // 3 = Rejected from Server
-
-			set_eof(fd);
-			return 0;
-		}
 		// create a session for this new connection
 		CREATE(session[fd]->session_data, struct login_session_data, 1);
 		sd = (struct login_session_data*)session[fd]->session_data;

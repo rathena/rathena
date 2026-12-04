@@ -1,10 +1,10 @@
 // Copyright (c) rAthena Dev Teams - Licensed under GNU GPL
 // For more information, see LICENCE in the main folder
 
-#ifndef IPBAN_HPP
-#define IPBAN_HPP
+#ifndef SOCKET_IPBAN_HPP
+#define SOCKET_IPBAN_HPP
 
-#include <common/cbasetypes.hpp>
+#include "cbasetypes.hpp"
 
 /**
  * Check if ip is in the active bans list.
@@ -13,12 +13,7 @@
  */
 bool ipban_check(uint32 ip);
 
-/**
- * Log a failed attempt.
- *  Also bans the user if too many failed attempts are made.
- * @param ip: ipv4 ip to record the failure
- */
-void ipban_log(uint32 ip);
+bool ipban_create( uint32 ip, const char* reason, uint32 minutes = 0 );
 
 /**
  * Read configuration options.
@@ -40,4 +35,4 @@ void ipban_init(void);
  */
 void ipban_final(void);
 
-#endif /* IPBAN_HPP */
+#endif /* SOCKET_IPBAN_HPP */
