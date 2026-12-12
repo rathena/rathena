@@ -1705,8 +1705,9 @@ enum e_char_del_response char_delete(struct char_session_data* sd, uint32 char_i
 		Sql_ShowDebug(sql_handle);
 
 #ifdef ENABLE_SC_SAVING
-	/* status changes */
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `account_id` = '%d' AND `char_id`='%d'", schema_config.scdata_db, account_id, char_id) )
+	/* status changes and their HUD durations */
+	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id` = %d AND (`account_id` = %d OR (`account_id` = 0 AND `type` >= %u))",
+		schema_config.scdata_db, char_id, account_id, status_change_display_type_base) )
 		Sql_ShowDebug(sql_handle);
 #endif
 

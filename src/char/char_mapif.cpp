@@ -3,6 +3,8 @@
 
 #include "char_mapif.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <cstring> //memcpy
 #include <memory>
@@ -287,23 +289,29 @@ int32 chmapif_parse_askscdata(int32 fd){
 		int32 aid, cid;
 		aid = RFIFOL(fd,2);
 		cid = RFIFOL(fd,6);
-		if( SQL_ERROR == Sql_Query(sql_handle, "SELECT type, tick, val1, val2, val3, val4 from `%s` WHERE `account_id` = '%d' AND `char_id`='%d'",
-			schema_config.scdata_db, aid, cid) )
+		// Match the saved timer and effect value before restoring auxiliary HUD data.
+		if( SQL_ERROR == Sql_Query(sql_handle, "SELECT s.type, s.tick, s.val1, s.val2, s.val3, s.val4, COALESCE(h.tick, 0)"
+			" FROM `%s` AS s LEFT JOIN `%s` AS h ON h.char_id = s.char_id AND h.account_id = 0 AND h.type = s.type + %u"
+			" AND h.val1 = s.account_id AND (h.val2 & 4294967295) = (s.tick & 4294967295)"
+			" AND h.val3 = (s.tick >> 32) AND h.val4 = s.val1"
+			" WHERE s.account_id = %d AND s.char_id = %d AND s.type < %u",
+			schema_config.scdata_db, schema_config.scdata_db, status_change_display_type_base, aid, cid, status_change_display_type_base) )
 		{
 			Sql_ShowDebug(sql_handle);
 			return 1;
 		}
 		if( Sql_NumRows(sql_handle) > 0 )
 		{
-			struct status_change_data scdata;
-			int32 count;
+			status_change_data scdata{};
+			std::array<t_tick, 50> display_durations{};
+			size_t count;
 			char* data;
 
-			WFIFOHEAD(fd,14+50*sizeof(struct status_change_data));
+			WFIFOHEAD(fd, status_change_data_packet_size(display_durations.size(), true));
 			WFIFOW(fd,0) = 0x2b1d;
 			WFIFOL(fd,4) = aid;
 			WFIFOL(fd,8) = cid;
-			for( count = 0; count < 50 && SQL_SUCCESS == Sql_NextRow(sql_handle); ++count )
+			for( count = 0; count < display_durations.size() && SQL_SUCCESS == Sql_NextRow(sql_handle); ++count )
 			{
 				Sql_GetData(sql_handle, 0, &data, nullptr); scdata.type = atoi(data);
 				Sql_GetData(sql_handle, 1, &data, nullptr); scdata.tick = strtoll( data, nullptr, 10 );
@@ -311,15 +319,19 @@ int32 chmapif_parse_askscdata(int32 fd){
 				Sql_GetData(sql_handle, 3, &data, nullptr); scdata.val2 = atoi(data);
 				Sql_GetData(sql_handle, 4, &data, nullptr); scdata.val3 = atoi(data);
 				Sql_GetData(sql_handle, 5, &data, nullptr); scdata.val4 = atoi(data);
-				memcpy(WFIFOP(fd, 14+count*sizeof(struct status_change_data)), &scdata, sizeof(struct status_change_data));
+				Sql_GetData(sql_handle, 6, &data, nullptr); display_durations[count] = strtoll(data, nullptr, 10);
+				memcpy(WFIFOP(fd, status_change_data_packet_size(count)), &scdata, sizeof(scdata));
 			}
-			if (count >= 50)
+			if (count >= display_durations.size())
 				ShowWarning("Too many status changes for %d:%d, some of them were not loaded.\n", aid, cid);
 			if (count > 0)
 			{
-				WFIFOW( fd, 2 ) = static_cast<int16>( 14 + count * sizeof( struct status_change_data ) );
-				WFIFOW(fd,12) = count;
-				WFIFOSET(fd,WFIFOW(fd,2));
+				const size_t entries_end = status_change_data_packet_size(count);
+				const size_t length = status_change_data_packet_size(count, true);
+				memcpy(WFIFOP(fd, entries_end), display_durations.data(), length - entries_end);
+				WFIFOW(fd,2) = static_cast<uint16>(length);
+				WFIFOW(fd,12) = static_cast<uint16>(count);
+				WFIFOSET(fd, length);
 			}
 		} else { // No Status Changes to load but still send a response
 			WFIFOHEAD(fd,14);
@@ -946,39 +958,74 @@ int32 chmapif_parse_reqfamelist(int32 fd){
 int32 chmapif_parse_save_scdata(int32 fd){
 	if (RFIFOREST(fd) < 4 || RFIFOREST(fd) < RFIFOW(fd,2))
 		return 0;
+	const size_t length = RFIFOW(fd,2);
+	if (length < status_change_data_packet_size(0)) {
+		RFIFOSKIP(fd, std::max<size_t>(length, 4));
+		return 1;
+	}
 	{
 #ifdef ENABLE_SC_SAVING
-		int32 count, aid, cid;
-
-		aid = RFIFOL(fd, 4);
-		cid = RFIFOL(fd, 8);
-		count = RFIFOW(fd, 12);
-
-		// Whatever comes from the mapserver, now is the time to drop previous entries
-		if( Sql_Query( sql_handle, "DELETE FROM `%s` where `account_id` = %d and `char_id` = %d;", schema_config.scdata_db, aid, cid ) != SQL_SUCCESS ){
-			Sql_ShowDebug( sql_handle );
+		const int32 aid = RFIFOL(fd,4);
+		const int32 cid = RFIFOL(fd,8);
+		const size_t count = RFIFOW(fd,12);
+		const size_t entries_end = status_change_data_packet_size(count);
+		const bool has_durations = length == status_change_data_packet_size(count, true);
+		if (length != entries_end && !has_durations) {
+			RFIFOSKIP(fd, length);
+			return 1;
 		}
-		else if( count > 0 )
-		{
-			struct status_change_data data;
-			StringBuf buf;
-			int32 i;
 
+		StringBuf saved_types;
+		StringBuf_Init(&saved_types);
+
+		// Save the current rows before pruning so an unsuccessful write cannot delete the previous snapshot.
+		if (count > 0) {
+			status_change_data data{};
+			StringBuf buf;
 			StringBuf_Init(&buf);
 			StringBuf_Printf(&buf, "INSERT INTO `%s` (`account_id`, `char_id`, `type`, `tick`, `val1`, `val2`, `val3`, `val4`) VALUES ", schema_config.scdata_db);
-			for( i = 0; i < count; ++i )
-			{
-				memcpy (&data, RFIFOP(fd, 14+i*sizeof(struct status_change_data)), sizeof(struct status_change_data));
-				if( i > 0 )
+			for (size_t i = 0; i < count; ++i) {
+				memcpy(&data, RFIFOP(fd, status_change_data_packet_size(i)), sizeof(data));
+				t_tick display_duration = 0;
+				if (has_durations)
+					memcpy(&display_duration, RFIFOP(fd, entries_end + i * sizeof(display_duration)), sizeof(display_duration));
+				if (i > 0) {
 					StringBuf_AppendStr(&buf, ", ");
+					StringBuf_AppendStr(&saved_types, ", ");
+				}
+				StringBuf_Printf(&saved_types, "%hu", data.type);
 				StringBuf_Printf(&buf, "('%d','%d','%hu','%" PRtf "','%ld','%ld','%ld','%ld')", aid, cid,
 					data.type, data.tick, data.val1, data.val2, data.val3, data.val4);
+				if (display_duration > 0 && data.tick >= 0 && data.type < status_change_display_type_base) {
+					// val2 and val3 hold the lower and upper halves of the saved timer.
+					const t_tick tick_low = data.tick & UINT32_MAX;
+					const int32 low = static_cast<int32>(tick_low <= SINT32_MAX ? tick_low : tick_low - (t_tick{1} << 32));
+					const int32 high = static_cast<int32>(data.tick >> 32);
+					const unsigned int display_type = data.type + status_change_display_type_base;
+					StringBuf_Printf(&saved_types, ", %u", display_type);
+					StringBuf_Printf(&buf, ", ('0','%d','%u','%" PRtf "','%d','%d','%d','%ld')", cid,
+						display_type, display_duration, aid, low, high, data.val1);
+				}
 			}
-			if( SQL_ERROR == Sql_QueryStr(sql_handle, StringBuf_Value(&buf)) )
+			StringBuf_AppendStr(&buf, " ON DUPLICATE KEY UPDATE `account_id` = VALUES(`account_id`), `tick` = VALUES(`tick`),"
+				" `val1` = VALUES(`val1`), `val2` = VALUES(`val2`), `val3` = VALUES(`val3`), `val4` = VALUES(`val4`)");
+			if (Sql_QueryStr(sql_handle, StringBuf_Value(&buf)) != SQL_SUCCESS) {
 				Sql_ShowDebug(sql_handle);
+				RFIFOSKIP(fd, length);
+				return 1;
+			}
 		}
+
+		StringBuf prune;
+		StringBuf_Init(&prune);
+		StringBuf_Printf(&prune, "DELETE FROM `%s` WHERE `char_id` = %d AND (`account_id` = %d OR (`account_id` = 0 AND `type` >= %u))",
+			schema_config.scdata_db, cid, aid, status_change_display_type_base);
+		if (count > 0)
+			StringBuf_Printf(&prune, " AND `type` NOT IN (%s)", StringBuf_Value(&saved_types));
+		if (Sql_QueryStr(sql_handle, StringBuf_Value(&prune)) != SQL_SUCCESS)
+			Sql_ShowDebug(sql_handle);
 #endif
-		RFIFOSKIP(fd, RFIFOW(fd, 2));
+		RFIFOSKIP(fd, length);
 	}
 	return 1;
 }

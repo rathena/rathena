@@ -121,7 +121,7 @@ static uint32 status_calc_maxhp_pc( map_session_data& sd, uint32 vit );
 static uint32 status_calc_maxsp_pc( map_session_data& sd, uint32 int_ );
 static uint32 status_calc_maxap_pc( map_session_data& sd );
 static int32 status_get_sc_interval(enum sc_type type);
-static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_type type, int32 val1, int32 val2, int32 val3, int32 val4, int32 tick, uint8 flag);
+static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_type type, int32 val1, int32 val2, int32 val3, int32 val4, int32 tick, uint8 flag, t_tick saved_display_duration = 0);
 
 static bool status_change_isDisabledOnMap_(sc_type type, bool mapIsVS, bool mapIsPVP, bool mapIsGVG, bool mapIsBG, uint32 mapZone, bool mapIsTE);
 #define status_change_isDisabledOnMap(type, m) ( status_change_isDisabledOnMap_((type), mapdata_flag_vs2((m)), m->getMapFlag(MF_PVP) != 0, mapdata_flag_gvg2_no_te((m)), m->getMapFlag(MF_BATTLEGROUND) != 0, (m->zone << 3) != 0, mapdata_flag_gvg2_te((m))) )
@@ -9606,6 +9606,74 @@ static int32 status_get_sc_interval(enum sc_type type)
 	return 0;
 }
 
+bool status_change_get_data(sc_type type, const status_change_entry& sce, t_tick now, status_change_data& data) {
+	if (sce.timer == INVALID_TIMER) {
+		data.tick = INFINITE_TICK;
+	} else {
+		const TimerData* timer = get_timer(sce.timer);
+		if (timer == nullptr || timer->func != status_change_timer)
+			return false;
+
+		// sc_data saves the time to the next callback and the status values needed to resume it.
+		data.tick = std::max<t_tick>(0, DIFF_TICK(timer->tick, now));
+	}
+
+	data.type = static_cast<uint16>(type);
+	data.val1 = sce.val1;
+	data.val2 = sce.val2;
+	data.val3 = sce.val3;
+	data.val4 = sce.val4;
+	return true;
+}
+
+t_tick status_display_remaining(sc_type type, const status_change_entry& sce, t_tick now) {
+	status_change_data data{};
+	if (!status_change_get_data(type, sce, now, data) || data.tick == INFINITE_TICK)
+		return INFINITE_TICK;
+
+	t_tick remaining = data.tick;
+	const t_tick val4 = std::max<t_tick>(0, data.val4);
+
+	// For repeating effects, the timer can be the next action instead of the end.
+	switch (type) {
+		case SC_BANDING:
+		case SC_CAMOUFLAGE:
+		case SC_INTENSIVE_AIM:
+		case SC_SOULCOLLECT:
+			return INFINITE_TICK;
+		case SC_SPHERE_1:
+		case SC_SPHERE_2:
+		case SC_SPHERE_3:
+		case SC_SPHERE_4:
+		case SC_SPHERE_5:
+		case SC_CRYSTALIZE:
+		case SC__SHADOWFORM:
+		case SC_C_MARKER:
+			remaining += val4 * 1000;
+			break;
+		case SC_DEEPSLEEP:
+		case SC_MEDIALE:
+			remaining += val4 * 2000;
+			break;
+		case SC_DANCING_KNIFE:
+			remaining += val4 * 300;
+			break;
+		case SC_TALISMAN_OF_PROTECTION:
+			remaining += val4 * 3000;
+			break;
+		default:
+			// The generic interval handler stores the remaining milliseconds in val4.
+			if (const int32 interval = status_get_sc_interval(type); interval > 0) {
+				const t_tick tail = val4 % interval;
+				// The status timer does not schedule a final interval shorter than 100 ms.
+				remaining += tail < 100 ? val4 - tail : val4;
+			}
+			break;
+	}
+
+	return std::max<t_tick>(1, remaining);
+}
+
 /**
  * Applies SC defense to a given status change
  * This function also determines whether or not the status change will be applied
@@ -10147,9 +10215,10 @@ TIMER_FUNC(status_change_start_timer) {
  * @param duration: Initial duration that the status change affects bl
  * @param flag: Value which determines what parts to calculate. See e_status_change_start_flags
  * @param delay: Delay in milliseconds before the SC is applied
+ * @param saved_display_duration: Original HUD duration when restoring a saved status
  * @return Whether the status change was resisted (false) or will be applied (true)
  */
-bool status_change_start(block_list* src, block_list* bl, sc_type type, int32 rate, int32 val1, int32 val2, int32 val3, int32 val4, t_tick duration, uint8 flag, int32 delay) {
+bool status_change_start(block_list* src, block_list* bl, sc_type type, int32 rate, int32 val1, int32 val2, int32 val3, int32 val4, t_tick duration, uint8 flag, int32 delay, t_tick saved_display_duration) {
 	std::shared_ptr<s_status_change_db> scdb = status_db.find(type);
 
 	nullpo_ret(bl);
@@ -10268,7 +10337,7 @@ bool status_change_start(block_list* src, block_list* bl, sc_type type, int32 ra
 	// If there is no delay, we proceed immediately
 	// Otherwise, we store the status change data in a struct and set up a timer for after the delay
 	if (delay <= 0)
-		return status_change_start_post_delay(src, bl, type, val1, val2, val3, val4, tick, flag);
+		return status_change_start_post_delay(src, bl, type, val1, val2, val3, val4, tick, flag, saved_display_duration);
 
 	std::shared_ptr<s_delay_status> entry = std::make_shared<s_delay_status>();
 
@@ -10307,7 +10376,7 @@ bool status_change_start(block_list* src, block_list* bl, sc_type type, int32 ra
  * @param flag: Value which determines what parts to calculate. See e_status_change_start_flags
  * @return Whether the status change was resisted (false) or applied (true)
  */
-static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_type type, int32 val1, int32 val2, int32 val3, int32 val4, int32 tick, uint8 flag)
+static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_type type, int32 val1, int32 val2, int32 val3, int32 val4, int32 tick, uint8 flag, t_tick saved_display_duration)
 {
 	map_session_data* sd = BL_CAST(BL_PC, bl);
 	status_change* sc = status_get_sc(bl);
@@ -13087,7 +13156,8 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 	}
 
 	/* [Ind] */
-	if (scdb->flag[SCF_DISPLAYPC] || scdb->flag[SCF_DISPLAYNPC]) {
+	const bool has_display_entry = scdb->flag[SCF_DISPLAYPC] || scdb->flag[SCF_DISPLAYNPC];
+	if (has_display_entry) {
 		int32 dval1 = 0, dval2 = 0, dval3 = 0;
 
 		switch (type) {
@@ -13180,18 +13250,8 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 		calc_flag.reset(SCB_DYE);
 	}
 
-	if (!(flag&SCSTART_NOICON) && !(flag&SCSTART_LOADED && scdb->flag[SCF_DISPLAYPC] || scdb->flag[SCF_DISPLAYNPC])) {
-		int32 status_icon = scdb->icon;
-
-#if PACKETVER < 20151104
-		if (status_icon == EFST_WEAPONPROPERTY)
-			status_icon = EFST_ATTACK_PROPERTY_NOTHING + val1; // Assign status icon for older clients
-#endif
-
-		clif_status_change(bl, status_icon, 1, tick, scdb->flag[SCF_SENDVAL1] ? val1 : 1, scdb->flag[SCF_SENDVAL2] ? val2 : 0, scdb->flag[SCF_SENDVAL3] ? val3 : 0);
-	}
-
-	// Used as temporary storage for scs with interval ticks, so that the actual duration is sent to the client first.
+	// Keep the full display duration before switching to the first interval.
+	const t_tick icon_tick = tick;
 	if( tick_time )
 		tick = tick_time;
 
@@ -13210,10 +13270,31 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 	sce->val2 = val2;
 	sce->val3 = val3;
 	sce->val4 = val4;
+	const t_tick now = gettick();
 	if (tick >= 0)
-		sce->timer = add_timer(gettick() + tick, status_change_timer, bl->id, type);
+		sce->timer = add_timer(now + tick, status_change_timer, bl->id, type);
 	else
 		sce->timer = INVALID_TIMER; // Infinite duration
+
+	const bool loaded = (flag & SCSTART_LOADED) != 0;
+	const bool track_display_time = has_display_entry || (sd != nullptr && scdb->icon != EFST_BLANK);
+	const t_tick remaining = track_display_time ? status_display_remaining(type, *sce, now) : INFINITE_TICK;
+	const t_tick duration = loaded ? saved_display_duration : icon_tick;
+	sce->display_duration = remaining > 0 && duration > 0 ? std::max(duration, remaining) : 0;
+
+	if (!(flag&SCSTART_NOICON) && !(flag&SCSTART_LOADED && scdb->flag[SCF_DISPLAYPC] || scdb->flag[SCF_DISPLAYNPC])) {
+		int32 status_icon = scdb->icon;
+
+#if PACKETVER < 20151104
+		if (status_icon == EFST_WEAPONPROPERTY)
+			status_icon = EFST_ATTACK_PROPERTY_NOTHING + val1; // Assign status icon for older clients
+#endif
+
+		t_tick icon_remaining = icon_tick;
+		if (loaded || (track_display_time && remaining == INFINITE_TICK))
+			icon_remaining = remaining;
+		clif_status_change(bl, status_icon, 1, icon_remaining, scdb->flag[SCF_SENDVAL1] ? val1 : 1, scdb->flag[SCF_SENDVAL2] ? val2 : 0, scdb->flag[SCF_SENDVAL3] ? val3 : 0, sce->display_duration);
+	}
 
 	if (calc_flag.any()) {
 		if (sd != nullptr) {

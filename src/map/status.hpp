@@ -3470,6 +3470,7 @@ struct sc_display_entry {
 struct status_change_entry {
 	int32 timer;
 	int32 val1,val2,val3,val4;
+	t_tick display_duration = 0;
 
 	status_change_entry();
 	~status_change_entry();
@@ -3660,7 +3661,7 @@ int32 status_isimmune(const block_list* bl);
 bool status_isendure(const block_list& bl, t_tick tick, bool visible);
 
 t_tick status_get_sc_def(const block_list* src, const block_list* bl, sc_type type, int32 rate, t_tick tick, uint8 flag);
-bool status_change_start(block_list* src, block_list* bl, sc_type type, int32 rate, int32 val1, int32 val2, int32 val3, int32 val4, t_tick duration, uint8 flag, int32 delay = 0);
+bool status_change_start(block_list* src, block_list* bl, sc_type type, int32 rate, int32 val1, int32 val2, int32 val3, int32 val4, t_tick duration, uint8 flag, int32 delay = 0, t_tick saved_display_duration = 0);
 //Short version, receives rate in 1->100 range, and does not uses a flag setting.
 static bool sc_start(block_list *src, block_list *bl, sc_type type, int32 rate, int32 val1, t_tick duration, int32 delay = 0) {
 	return status_change_start(src, bl, type, 100 * rate, val1, 0, 0, 0, duration, SCSTART_NONE, delay);
@@ -3674,6 +3675,8 @@ static bool sc_start4(block_list *src, block_list *bl, sc_type type, int32 rate,
 int32 status_change_end(block_list* bl, enum sc_type type, int32 tid = INVALID_TIMER);
 TIMER_FUNC(status_change_timer);
 int32 status_change_timer_sub(block_list* bl, va_list ap);
+bool status_change_get_data(sc_type type, const status_change_entry& sce, t_tick now, status_change_data& data);
+t_tick status_display_remaining(sc_type type, const status_change_entry& sce, t_tick now);
 int32 status_change_clear(block_list* bl, int32 type);
 void status_change_clear_buffs(block_list* bl, uint8 type);
 void status_change_clear_onChangeMap(block_list *bl, status_change *sc);
