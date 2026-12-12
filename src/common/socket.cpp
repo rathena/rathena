@@ -3,7 +3,10 @@
 
 #include "socket.hpp"
 
+#include <array>
 #include <cstdlib>
+#include <string>
+#include <vector>
 
 #ifdef WIN32
 	#include "winapi.hpp"
@@ -1086,6 +1089,10 @@ static int32 access_order    = ACO_DENY_ALLOW;
 static int32 access_allownum = 0;
 static int32 access_denynum  = 0;
 static int32 access_debug    = 0;
+/// Use DNS blacklist blocking ?
+static bool dnsbl_enabled = false;
+/// comma-separated list of dnsbl servers
+static std::vector<std::string> dnsbl_servers = {};
 static int32 ddos_count      = 10;
 static int32 ddos_interval   = 3*1000;
 static int32 ddos_autoreset  = 10*60*1000;
@@ -1104,6 +1111,68 @@ static int32 connect_check(uint32 ip)
 		ShowInfo("connect_check: Connection from %d.%d.%d.%d %s\n", CONVIP(ip),result ? "allowed." : "denied!");
 	}
 	return result;
+}
+
+bool ipv4_is_private( uint32 ip ){
+	struct ipv4_mask{
+		uint32 network;
+		uint32 mask;
+	};
+	const static std::array<ipv4_mask, 4> local_ranges = {{
+		// RFC1918 - Private IPv4 addresses
+		// 10.0.0.0/8
+		{ MAKEIP(  10,   0, 0, 0 ), MAKEIP( 255,   0, 0, 0 ) },
+		// 172.16.0.0/12
+		{ MAKEIP( 172,  16, 0, 0 ), MAKEIP( 255, 240, 0, 0 ) },
+		// 192.168.0.0/16
+		{ MAKEIP( 192, 168, 0, 0 ), MAKEIP( 255, 255, 0, 0 ) },
+		// 127.0.0.0/8
+		{ MAKEIP( 127,   0, 0, 0 ), MAKEIP( 255,   0, 0, 0 ) },
+	}};
+
+	for( const ipv4_mask& local_range : local_ranges ){
+		if( ( ip&local_range.mask ) == local_range.network ){
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/// Checks if the IP is on one of the configued DNS Blacklists
+static bool connect_check_dnsbl( uint32 ip ){
+	// Feature is disabled
+	if( !dnsbl_enabled ){
+		return false;
+	}
+
+	// Server list is empty
+	if( dnsbl_servers.empty() ){
+		return false;
+	}
+
+	// Do not check for local addresses
+	if( ipv4_is_private( ip ) ){
+		return false;
+	}
+
+	uint8* in_addr = reinterpret_cast<uint8*>( &ip );
+	char reverse_ip[16];
+
+	sprintf( reverse_ip, "%u.%u.%u.%u", in_addr[0], in_addr[1], in_addr[2], in_addr[3] );
+
+	for( const std::string& dnsbl_server : dnsbl_servers ){
+		char ip_dnsbl[512];
+
+		sprintf( ip_dnsbl, "%s.%s", reverse_ip, dnsbl_server.c_str() );
+
+		if( host2ip( ip_dnsbl ) ){
+			ShowWarning( "connect_check_dnsbl: '%s' is blacklisted on '%s'\n", ip2str( ip, nullptr ), dnsbl_server.c_str() );
+			return true;
+		}
+	}
+
+	return false;
 }
 
 /// Verifies if the IP can connect.
@@ -1171,6 +1240,11 @@ static int32 connect_check_(uint32 ip)
 		else
 			connect_ok = 0; // Reject
 		break;
+	}
+
+	// If not rejected yet, check the DNS Blacklists
+	if( connect_ok != 0 && connect_check_dnsbl( ip ) ){
+		connect_ok = 0; // Reject
 	}
 
 	// Inspect connection history
@@ -1347,6 +1421,15 @@ int32 socket_config_read(const char* cfgName)
 			ddos_autoreset = atoi(w2);
 		else if (!strcmpi(w1,"debug"))
 			access_debug = config_switch(w2);
+		else if (!strcmpi(w1, "dnsbl_enabled"))
+			dnsbl_enabled = (bool)config_switch(w2);
+		else if (!strcmpi(w1, "dnsbl_servers")) {
+			dnsbl_servers.clear();
+
+			for( char* dnsbl_server = strtok( w2, "," ); dnsbl_server != nullptr; dnsbl_server = strtok( nullptr, "," ) ){
+				dnsbl_servers.push_back( trim( dnsbl_server ) );
+			}
+		}
 #ifdef SOCKET_EPOLL
 		else if( !strcmpi( w1, "epoll_maxevents" ) ){
 			epoll_maxevents = atoi(w2);

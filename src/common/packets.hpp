@@ -736,6 +736,12 @@ public:
 				return false;
 			}
 
+			if( p->packetLength <= info->size ){
+				ShowError( "Invalid size %hd for packet 0x%04x with dynamic minimum size of %hd\n", p->packetLength, p->packetType, info->size );
+				set_eof( fd );
+				return false;
+			}
+
 			if( remaining < p->packetLength ){
 				ShowError( "Invalid size %hd for packet 0x%04x with dynamic size of %hd\n", remaining, p->packetType, p->packetLength );
 				set_eof( fd );
