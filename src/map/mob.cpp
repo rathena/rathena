@@ -3572,8 +3572,9 @@ int32 mob_dead(mob_data *md, block_list *src, int32 type)
 				pc_setglobalreg(sd, add_str(TKMISSIONCOUNT_VAR), sd->mission_count);
 			}
 
+			kafra_membership_update_hunt(sd, md);
 			if (sd->status.party_id)
-				map_foreachinallrange(quest_update_objective_sub, md, AREA_SIZE, BL_PC, sd->status.party_id, md);
+				map_foreachinallrange(quest_update_objective_sub, md, AREA_SIZE, BL_PC, sd->status.party_id, md, sd->status.char_id);
 			else if (sd->avail_quests)
 				quest_update_objective(sd, md);
 

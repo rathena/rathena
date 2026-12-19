@@ -6085,6 +6085,8 @@ enum e_additem_result pc_additem(map_session_data *sd,struct item *item,int32 am
 	}
 
 	achievement_update_objective(sd, AG_GET_ITEM, 1, id->value_sell);
+	if (log_type == LOG_TYPE_PICKDROP_PLAYER)
+		kafra_membership_event(sd, { { KMD_PICKUPITEM_ID, item->nameid, nullptr }, { KMD_QUESTITEM_ID, item->nameid, nullptr } }, static_cast<uint32>(amount));
 	pc_show_questinfo(sd);
 
 	return ADDITEM_SUCCESS;
@@ -6572,6 +6574,7 @@ int32 pc_useitem(map_session_data *sd,int32 n)
 	}
 
 	potion_flag = 0;
+	kafra_membership_update_event(sd, KMD_CONSUME_ITEMID, nameid);
 	return 1;
 }
 

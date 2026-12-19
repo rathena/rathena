@@ -83903,6 +83903,22 @@ Body:
       NoGuildStorage: true
     Script: |
       getgroupitem(IG_RT_CH01_YGGLEAF_3);
+  - Id: 107691
+    AegisName: KM_E1_Package01
+    Name: Basic Membership Reward Box    # !todo check english name
+    Type: Usable
+    Weight: 10
+    Script: |
+      getitem 22979,1;
+      getitem 608,15;
+  - Id: 107706
+    AegisName: KM_E1_Package02
+    Name: Special Membership Reward Box    # !todo check english name
+    Type: Usable
+    Weight: 10
+    Script: |
+      getitem 22979,1;
+      getitem 607,15;
   - Id: 200000
     AegisName: IDTest_Cash
     Name: IDTest Cash

@@ -1,0 +1,408 @@
+# This file is a part of rAthena.
+#   Copyright(C) 2026 rAthena Development Team
+#   https://rathena.org - https://github.com/rathena
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <http://www.gnu.org/licenses/>.
+#
+###########################################################################
+# Kafra Membership Mission Database
+###########################################################################
+#
+# Kafra Membership Mission Settings
+#
+###########################################################################
+# - Id                  Mission ID.
+#   Name                Mission name.
+#   Kexp                Kafra membership experience given when the reward is received.
+#   CompleteCount       Number of completed conditions needed. 0 means all conditions. (Default: 0)
+#   ProgressSum         Mission progress is the sum of all condition progress. (Default: false)
+#   Conditions:         List of conditions.
+#     - Id              Condition ID.
+#       Goal            Count needed to complete the condition.
+#       Party           Party members in range also progress hunting conditions. (Default: false)
+#       AnyDetail       true: any detail matches, false: all details must match. (Default: true)
+#       Details:        List of details.
+#         - Type        Detail type.
+#           Value       Value to compare. 0 on an ID type means any ID. (Default: 0)
+#           String      Text to compare for Meet_NPC (map,npc name) or Hunt_Map (map). (Default: "")
+#           Operator    Equal, Over, Under, OverEqual or UnderEqual. (Default: Equal)
+# Note: Missions using Meet_NPC (100012) need the NPCs of the Aldebaran
+#       Winter Hunting Tournament (#winht01), which are not included in rAthena.
+#       The tournament event has to be implemented for these missions to progress.
+###########################################################################
+
+Header:
+  Type: KAFRA_MEMBERSHIP_MISSION_DB
+  Version: 1
+
+Body:
+  - Id: 100001
+    Name: "Hunting Tournament Warm-up"
+    Kexp: 200
+    Conditions:
+      - Id: 50001
+        Goal: 20
+        Party: true
+        Details:
+          - Type: Hunt_ID
+            Value: 22426
+          - Type: Hunt_ID
+            Value: 22425
+  - Id: 100002
+    Name: "Hunt Fire Property Monsters"
+    Kexp: 200
+    Conditions:
+      - Id: 50002
+        Goal: 100
+        Party: true
+        Details:
+          - Type: Hunt_Property
+            Value: 3
+  - Id: 100003
+    Name: "Hunt Ghost Property Monsters"
+    Kexp: 200
+    Conditions:
+      - Id: 50003
+        Goal: 100
+        Party: true
+        Details:
+          - Type: Hunt_Property
+            Value: 8
+  - Id: 100004
+    Name: "Hunt Medium Monsters"
+    Kexp: 200
+    Conditions:
+      - Id: 50004
+        Goal: 100
+        Party: true
+        Details:
+          - Type: Hunt_Scale
+            Value: 1
+  - Id: 100005
+    Name: "Hunting Tournament Preparation"
+    Kexp: 200
+    Conditions:
+      - Id: 50005
+        Goal: 50
+        Party: true
+        Details:
+          - Type: Hunt_ID
+            Value: 1195
+          - Type: Hunt_ID
+            Value: 1106
+  - Id: 100006
+    Name: "Hunt in Magic Power Plant 1"
+    Kexp: 200
+    Conditions:
+      - Id: 50006
+        Goal: 150
+        Party: true
+        Details:
+          - Type: Hunt_Map
+            String: "ba_pw01"
+  - Id: 100007
+    Name: "Hunt in Frozen Scale Hill"
+    Kexp: 200
+    Conditions:
+      - Id: 50007
+        Goal: 150
+        Party: true
+        Details:
+          - Type: Hunt_Map
+            String: "jor_back1"
+  - Id: 100008
+    Name: "Celebrity Card Pack"
+    Kexp: 200
+    Conditions:
+      - Id: 50008
+        Goal: 1
+        Details:
+          - Type: Consume_ItemID
+            Value: 103657
+  - Id: 100009
+    Name: "Hunting Tournament Food"
+    Kexp: 200
+    Conditions:
+      - Id: 50009
+        Goal: 3
+        Details:
+          - Type: Consume_ItemID
+            Value: 11640
+          - Type: Consume_ItemID
+            Value: 11641
+          - Type: Consume_ItemID
+            Value: 103656
+          - Type: Consume_ItemID
+            Value: 103653
+          - Type: Consume_ItemID
+            Value: 103654
+          - Type: Consume_ItemID
+            Value: 103655
+  - Id: 100010
+    Name: "Proof of Hunting"
+    Kexp: 200
+    Conditions:
+      - Id: 50010
+        Goal: 15
+        Details:
+          - Type: PickupItem_ID
+            Value: 1001881
+  - Id: 100011
+    Name: "Proof of a Brave Hunter"
+    Kexp: 200
+    Conditions:
+      - Id: 50011
+        Goal: 10
+        Details:
+          - Type: QuestItem_ID
+            Value: 1001880
+  - Id: 100012
+    Name: "Talk with Celebrities"
+    Kexp: 200
+    Conditions:
+      - Id: 50012
+        Goal: 1
+        Details:
+          - Type: Meet_NPC
+            String: "aldebaran,스키아 네리우스#winht01"
+          - Type: Meet_NPC
+            String: "aldebaran,스피카 네리우스#winht01"
+          - Type: Meet_NPC
+            String: "aldebaran,볼프 뢰겐부르그#winht01"
+          - Type: Meet_NPC
+            String: "aldebaran,아이작 위그너#winht01"
+          - Type: Meet_NPC
+            String: "aldebaran,카트린 위그너#winht01"
+          - Type: Meet_NPC
+            String: "aldebaran,유르겐 위그너#winht01"
+          - Type: Meet_NPC
+            String: "aldebaran,포 리하르트#winht01"
+          - Type: Meet_NPC
+            String: "aldebaran,아이젠아너 발터#winht01"
+  - Id: 100013
+    Name: "Try Monster Taming"
+    Kexp: 800
+    Conditions:
+      - Id: 50013
+        Goal: 2
+        Details:
+          - Type: Taming_ID
+  - Id: 100014
+    Name: "Try Refining Royal Hunting Equipment"
+    Kexp: 800
+    Conditions:
+      - Id: 50014
+        Goal: 2
+        Details:
+          - Type: Refined_ItemID
+            Value: 450421
+          - Type: Refined_ItemID
+            Value: 450422
+          - Type: Refined_ItemID
+            Value: 480510
+          - Type: Refined_ItemID
+            Value: 480511
+          - Type: Refined_ItemID
+            Value: 470313
+          - Type: Refined_ItemID
+            Value: 470314
+  - Id: 100015
+    Name: "Enchant Royal Hunting Equipment"
+    Kexp: 800
+    Conditions:
+      - Id: 50015
+        Goal: 2
+        Details:
+          - Type: Perfect_Enchant_ID
+            Value: 450421
+          - Type: Perfect_Enchant_ID
+            Value: 450422
+          - Type: Perfect_Enchant_ID
+            Value: 480510
+          - Type: Perfect_Enchant_ID
+            Value: 480511
+          - Type: Perfect_Enchant_ID
+            Value: 470313
+          - Type: Perfect_Enchant_ID
+            Value: 470314
+  - Id: 100016
+    Name: "Celebrity Card Pack Bundle"
+    Kexp: 800
+    Conditions:
+      - Id: 50016
+        Goal: 5
+        Details:
+          - Type: Consume_ItemID
+            Value: 103657
+  - Id: 100017
+    Name: "Hunting Begins"
+    Kexp: 2000
+    Conditions:
+      - Id: 50017
+        Goal: 4500
+        Party: true
+        Details:
+          - Type: Hunt_ID
+  - Id: 100018
+    Name: "Start Hunting"
+    Kexp: 2000
+    ProgressSum: true
+    Conditions:
+      - Id: 50018
+        Goal: 500
+        Party: true
+        Details:
+          - Type: Hunt_Property
+            Value: 3
+          - Type: Hunt_Scale
+            Value: 1
+      - Id: 50019
+        Goal: 1000
+        Party: true
+        Details:
+          - Type: Hunt_Property
+            Value: 8
+          - Type: Hunt_Scale
+            Value: 1
+      - Id: 50020
+        Goal: 1500
+        Party: true
+        Details:
+          - Type: Hunt_Property
+            Value: 3
+          - Type: Hunt_Property
+            Value: 8
+  - Id: 100019
+    Name: "Area Cleanup"
+    Kexp: 5500
+    Conditions:
+      - Id: 50021
+        Goal: 10000
+        Party: true
+        Details:
+          - Type: Hunt_Map
+            String: "ba_pw01"
+          - Type: Hunt_Map
+            String: "jor_back1"
+  - Id: 100020
+    Name: "Grand Finale"
+    Kexp: 5500
+    Conditions:
+      - Id: 50022
+        Goal: 30000
+        Party: true
+        Details:
+          - Type: Hunt_ID
+  - Id: 100021
+    Name: "Taming Success"
+    Kexp: 5500
+    Conditions:
+      - Id: 50023
+        Goal: 1
+        AnyDetail: false
+        Details:
+          - Type: Taming_ID
+          - Type: Taming_IsSuccess
+            Value: 1
+  - Id: 100022
+    Name: "Hunting Tournament Glutton"
+    Kexp: 3000
+    Conditions:
+      - Id: 50024
+        Goal: 100
+        Details:
+          - Type: Consume_ItemID
+            Value: 11640
+          - Type: Consume_ItemID
+            Value: 11641
+          - Type: Consume_ItemID
+            Value: 103656
+          - Type: Consume_ItemID
+            Value: 103653
+          - Type: Consume_ItemID
+            Value: 103654
+          - Type: Consume_ItemID
+            Value: 103655
+  - Id: 100023
+    Name: "Royal Hunting Equipment Refine Success"
+    Kexp: 3000
+    CompleteCount: 1
+    Conditions:
+      - Id: 50025
+        Goal: 1
+        AnyDetail: false
+        Details:
+          - Type: Refined_ItemID
+            Value: 450421
+          - Type: Refined_IsSuccess
+            Value: 1
+      - Id: 50026
+        Goal: 1
+        AnyDetail: false
+        Details:
+          - Type: Refined_ItemID
+            Value: 450422
+          - Type: Refined_IsSuccess
+            Value: 1
+      - Id: 50027
+        Goal: 1
+        AnyDetail: false
+        Details:
+          - Type: Refined_ItemID
+            Value: 480510
+          - Type: Refined_IsSuccess
+            Value: 1
+      - Id: 50028
+        Goal: 1
+        AnyDetail: false
+        Details:
+          - Type: Refined_ItemID
+            Value: 480511
+          - Type: Refined_IsSuccess
+            Value: 1
+      - Id: 50029
+        Goal: 1
+        AnyDetail: false
+        Details:
+          - Type: Refined_ItemID
+            Value: 470313
+          - Type: Refined_IsSuccess
+            Value: 1
+      - Id: 50030
+        Goal: 1
+        AnyDetail: false
+        Details:
+          - Type: Refined_ItemID
+            Value: 470314
+          - Type: Refined_IsSuccess
+            Value: 1
+  - Id: 100024
+    Name: "Enchant Royal Hunting Equipment"
+    Kexp: 2000
+    Conditions:
+      - Id: 50031
+        Goal: 5
+        Details:
+          - Type: Perfect_Enchant_ID
+            Value: 450421
+          - Type: Perfect_Enchant_ID
+            Value: 450422
+          - Type: Perfect_Enchant_ID
+            Value: 480510
+          - Type: Perfect_Enchant_ID
+            Value: 480511
+          - Type: Perfect_Enchant_ID
+            Value: 470313
+          - Type: Perfect_Enchant_ID
+            Value: 470314
