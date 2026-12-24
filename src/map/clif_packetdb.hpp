@@ -2045,4 +2045,13 @@
 	parseable_packet( HEADER_CZ_MOVE_ITEM_TO_PERSONAL, sizeof( PACKET_CZ_MOVE_ITEM_TO_PERSONAL ), clif_parse_MoveFromKafraFav, 0 );
 #endif
 
+#if PACKETVER_MAIN_NUM >= 20260916
+	parseable_packet( 0x0c88, 6, clif_parse_kafra_membership_open, 2 );
+	parseable_packet( 0x0c8a, 10, clif_parse_kafra_membership_purchase, 2, 6 );
+	parseable_packet( 0x0c8c, 11, clif_parse_kafra_membership_claim, 2, 6, 10 );
+	parseable_packet( 0x0c8f, 10, clif_parse_kafra_membership_mission_list, 2, 6 );
+	parseable_packet( 0x0c91, 24, clif_parse_kafra_membership_mission, 2, 6, 10, 14, 18, 22 );
+	parseable_packet( 0x0c93, 18, clif_parse_kafra_membership_shop, 2, 6, 10, 14 );
+#endif
+
 #endif /* CLIF_PACKETDB_HPP */

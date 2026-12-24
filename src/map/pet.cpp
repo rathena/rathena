@@ -27,6 +27,7 @@
 #include "mob.hpp"
 #include "npc.hpp"
 #include "pc.hpp"
+#include "quest.hpp"
 
 using namespace rathena;
 
@@ -1338,7 +1339,9 @@ void pet_catch_process_end( map_session_data& sd, int32 target_id ){
 	if(battle_config.pet_catch_rate != 100)
 		pet_catch_rate = (pet_catch_rate*battle_config.pet_catch_rate)/100;
 
-	if(rnd_chance(pet_catch_rate, 10000)) {
+	const bool taming_success = rnd_chance(pet_catch_rate, 10000);
+	kafra_membership_event(&sd, { { KMD_TAMING_ID, md->mob_id, nullptr }, { KMD_TAMING_ISSUCCESS, taming_success ? 1 : 0, nullptr } });
+	if(taming_success) {
 		achievement_update_objective(&sd, AG_TAMING, 1, md->mob_id);
 		unit_remove_map(md,CLR_OUTSIGHT);
 		status_kill(md);

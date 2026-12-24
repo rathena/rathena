@@ -102075,6 +102075,14 @@ Body:
     Name: Dimensional Volcano Card Shard    # !todo check english name
     Type: Etc
     Weight: 10
+  - Id: 1003094
+    AegisName: KM_E1_Goods
+    Name: Winter Hunting Membership Ticket    # !todo check english name
+    Type: Etc
+  - Id: 1003372
+    AegisName: KM_E1_Skey
+    Name: Kafra Membership Special Key    # !todo check english name
+    Type: Etc
   - Id: 1200000
     AegisName: IDTest_arrow
     Name: IDTest arrow

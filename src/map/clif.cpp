@@ -12238,6 +12238,9 @@ void clif_parse_NpcClicked( int32 fd, map_session_data* sd ){
 #endif
 			if( bl->m != -1 ){ // the user can't click floating npcs directly (hack attempt)
 				npc_data* nd = (npc_data*)bl;
+				map_data* npc_map = map_getmapdata(nd->m);
+				if (npc_map != nullptr)
+					kafra_membership_update_npc(sd, npc_map->name, nd->exname);
 
 				// Progressbar is running
 				if( nd->progressbar.timeout > 0 ){
@@ -22759,7 +22762,9 @@ void clif_parse_refineui_refine( int32 fd, map_session_data* sd ){
 	}
 
 	// Try to refine the item
-	if( cost->chance >= ( rnd() % 10000 ) ){
+	const bool refine_success = cost->chance >= ( rnd() % 10000 );
+	kafra_membership_event( sd, { { KMD_REFINED_ITEMID, item->nameid, nullptr }, { KMD_REFINED_ISSUCCESS, refine_success ? 1 : 0, nullptr } } );
+	if( refine_success ){
 		log_pick_pc( sd, LOG_TYPE_OTHER, -1, item );
 		// Success
 		item->refine = cap_value( item->refine + 1, 0, MAX_REFINE );
@@ -24892,6 +24897,7 @@ void clif_parse_enchantwindow_upgrade( int32 fd, map_session_data* sd ){
 
 	// Log retrieving the item again -> with the new enchant
 	log_pick_pc( sd, LOG_TYPE_ENCHANT, 1, &selected_item );
+	kafra_membership_update_event( sd, KMD_PERFECT_ENCHANT_ID, selected_item.nameid );
 
 	clif_enchantwindow_result( *sd, true, selected_item.card[slot] );
 #endif
@@ -25662,6 +25668,36 @@ void clif_parse_MoveFromKafraFav( int32 fd, map_session_data* sd ){
 /*==========================================
  * Main client packet processing function
  *------------------------------------------*/
+static void clif_parse_kafra_membership_open( int32 fd, map_session_data* sd )
+{
+	kafra_membership_open( sd, RFIFOL( fd, 2 ) );
+}
+
+static void clif_parse_kafra_membership_purchase( int32 fd, map_session_data* sd )
+{
+	kafra_membership_buy_grade( sd, RFIFOL( fd, 2 ), RFIFOL( fd, 6 ) );
+}
+
+static void clif_parse_kafra_membership_claim( int32 fd, map_session_data* sd )
+{
+	kafra_membership_claim_reward( sd, RFIFOL( fd, 2 ), RFIFOL( fd, 6 ), RFIFOB( fd, 10 ) != 0 );
+}
+
+static void clif_parse_kafra_membership_mission_list( int32 fd, map_session_data* sd )
+{
+	kafra_membership_send_missions( sd, RFIFOL( fd, 6 ) );
+}
+
+static void clif_parse_kafra_membership_mission( int32 fd, map_session_data* sd )
+{
+	kafra_membership_mission_action( sd, RFIFOL( fd, 6 ), RFIFOL( fd, 10 ), RFIFOL( fd, 14 ), RFIFOL( fd, 18 ), RFIFOW( fd, 22 ) );
+}
+
+static void clif_parse_kafra_membership_shop( int32 fd, map_session_data* sd )
+{
+	kafra_membership_shop_buy( sd, RFIFOL( fd, 2 ), RFIFOL( fd, 6 ), RFIFOL( fd, 10 ), RFIFOL( fd, 14 ) );
+}
+
 static int32 clif_parse(int32 fd)
 {
 	int32 cmd, packet_len;
