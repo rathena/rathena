@@ -66,7 +66,10 @@ char console_log_filepath[32] = "./log/unknown.log";
 //define NEWBUF
 
 #define BUFVPRINTF(buf,fmt,args)						\
-	buf.l_ = vsnprintf(buf.s_, SBUF_SIZE, fmt, args);	\
+	va_list args##_copy;								\
+	va_copy(args##_copy, args);/* args is needed again if the text does not fit */	\
+	buf.l_ = vsnprintf(buf.s_, SBUF_SIZE, fmt, args##_copy);	\
+	va_end(args##_copy);								\
 	if( buf.l_ >= 0 && buf.l_ < SBUF_SIZE )				\
 	{/* static buffer */								\
 		buf.v_ = buf.s_;								\
