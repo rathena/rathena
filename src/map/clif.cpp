@@ -9796,7 +9796,7 @@ void clif_messagecolor_target(const block_list* bl, unsigned long color, const c
 	WBUFW(buf,2) = msg_len + 12;
 	WBUFL(buf,4) = bl->id;
 	WBUFL(buf,8) = color;
-	memcpy(WBUFCP(buf,12), msg, msg_len);
+	safestrncpy(WBUFCP(buf,12), msg, msg_len);
 
 	clif_send(buf, WBUFW(buf,2), (sd == nullptr ? bl : &(*sd)), type);
 }
