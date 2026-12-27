@@ -14495,16 +14495,22 @@ void clif_parse_GuildChangeEmblem2(int32 fd, map_session_data* sd) {
 void clif_parse_GuildChangeNotice(int32 fd, map_session_data* sd){
 	struct s_packet_db* info = &packet_db[RFIFOW(fd,0)];
 	int32 guild_id = RFIFOL(fd,info->pos[0]);
-	char* msg1 = RFIFOCP(fd,info->pos[1]);
-	char* msg2 = RFIFOCP(fd,info->pos[2]);
+	char notice1[MAX_GUILDMES1], notice2[MAX_GUILDMES2];
+	char* msg1 = notice1;
+	char* msg2 = notice2;
 
 	if(!sd->state.gmaster_flag)
 		return;
 
+	// Work on terminated copies: skipping the duplicate marker moves the start of the text,
+	// so the length of the packet field would reach past the end of the packet
+	safestrncpy(notice1, RFIFOCP(fd,info->pos[1]), sizeof(notice1));
+	safestrncpy(notice2, RFIFOCP(fd,info->pos[2]), sizeof(notice2));
+
 	// compensate for some client defects when using multilanguage mode
 	if (msg1[0] == '|' && msg1[3] == '|') msg1+= 3; // skip duplicate marker
 	if (msg2[0] == '|' && msg2[3] == '|') msg2+= 3; // skip duplicate marker
-	if (msg2[0] == '|') msg2[strnlen(msg2, MAX_GUILDMES2)-1] = '\0'; // delete extra space at the end of string
+	if (msg2[0] == '|') msg2[strlen(msg2)-1] = '\0'; // delete extra space at the end of string
 
 	guild_change_notice(sd, guild_id, msg1, msg2);
 }
