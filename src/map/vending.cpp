@@ -348,6 +348,12 @@ int8 vending_openvending( map_session_data& sd, const char* message, const uint8
 		||  !itemdb_cantrade(&sd.cart.u.items_cart[index], pc_get_group_level(&sd), pc_get_group_level(&sd)) ) // untradeable item
 			continue;
 
+		// the same cart slot was already added to this shop
+		int32 k;
+		ARR_FIND( 0, i, k, sd.vending[k].index == index );
+		if( k < i )
+			continue;
+
 		sd.vending[i].index = index;
 		sd.vending[i].amount = amount;
 		sd.vending[i].value = min(value, (uint32)battle_config.vending_max_value);
