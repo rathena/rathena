@@ -22,7 +22,7 @@ void SkillRagingPalmStrike::calculateSkillRatio(const Damage* wd, const block_li
 #ifdef RENEWAL
 	const status_data* sstatus = status_get_status_data(*src);
 
-	skillratio += 100 + 100 * skill_lv + sstatus->str; // !TODO: How does STR play a role?
+	skillratio += -100 + 200 * skill_lv + 2 * sstatus->str;
 	RE_LVL_DMOD(100);
 #else
 	skillratio += 100 + 100 * skill_lv;
