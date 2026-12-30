@@ -17,8 +17,7 @@ void SkillScarofTarou::calculateSkillRatio(const Damage *wd, const block_list *s
 	const map_session_data* sd = BL_CAST(BL_PC, src);
 
 	base_skillratio += -100 + 100 * skill_lv;
-	if (sd != nullptr)
-		base_skillratio = base_skillratio * pc_get_spiritoflife_rate(*sd) / 100;
+	base_skillratio = base_skillratio * pc_get_spiritoflife_rate(sd) / 100;
 }
 
 void SkillScarofTarou::castendDamageId(block_list *src, block_list *target, uint16 skill_lv, t_tick tick, int32& flag) const {
