@@ -11113,6 +11113,23 @@ void clif_parse_LoadEndAck(int32 fd,map_session_data *sd)
 		clif_guild_notice( *sd );
 	}
 
+#if PACKETVER >= 20180418
+	// Displays on every warp, but not on login
+	if( sd->guild && !sd->state.connect_new ){
+		const mmo_guild& g = sd->guild->guild;
+
+		if( g.guild_lv >= MAX_GUILDLEVEL ){
+			clif_msg( *sd, MSI_CAN_NOT_OFFER_EXP_TO_GUILD_MAX_LV );
+		}
+
+		int32 member_index = guild_getindex( g, sd->status.account_id, sd->status.char_id );
+
+		if( member_index >= 0 && g.member[member_index].exp >= MAX_GUILD_EXP ){
+			clif_msg( *sd, MSI_CAN_NOT_OFFER_EXP_TO_GUILD_MAX_EXP );
+		}
+	}
+#endif
+
 	mail_clear(sd);
 
 	/* Guild Aura Init */
