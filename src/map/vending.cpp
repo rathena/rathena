@@ -106,7 +106,7 @@ void vending_vendinglistreq(map_session_data* sd, int32 id)
  */
 static int64 vending_calc_tax( int64 price, int16 amount )
 {
-	if( battle_config.vending_tax && price >= battle_config.vending_tax_min ){
+	if( price >= battle_config.vending_tax_min ){
 		price -= price * battle_config.vending_tax / 10000;
 	}
 

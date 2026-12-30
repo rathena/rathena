@@ -316,18 +316,12 @@ void buyingstore_open(map_session_data* sd, uint32 account_id)
 }
 
 /**
-* Calculates the tax the owner of the buying store has to pay in addition to the price
-* Officially the tax depends on the price of a single item and not on the total of the transaction
+* Calculates the tax the owner of the buying store has to pay in addition to the price of a single item
 * @param price Price of a single item
-* @param amount Amount of items bought
-* @return Total tax for all bought items
+* @return Tax for a single item
 */
-static int64 buyingstore_calc_tax( int64 price, uint16 amount ){
-	if( battle_config.buyingstore_tax && price >= battle_config.buyingstore_tax_min ){
-		return price * battle_config.buyingstore_tax / 10000 * amount;
-	}
-
-	return 0;
+static int32 buyingstore_calc_tax( int64 price ){
+	return static_cast<int32>( price >= battle_config.buyingstore_tax_min ? price * battle_config.buyingstore_tax / 10000 : 0 );
 }
 
 /**
@@ -443,7 +437,7 @@ void buyingstore_trade( map_session_data* sd, uint32 account_id, uint32 buyer_id
 
 		int64 price = pl_sd->buyingstore.items[listidx].price;
 
-		total += price * item->amount + buyingstore_calc_tax( price, item->amount );
+		total += ( price + buyingstore_calc_tax( price ) ) * item->amount;
 
 		// buyer does not have enough zeny
 		if( total > pl_sd->buyingstore.zenylimit ){
@@ -461,7 +455,7 @@ void buyingstore_trade( map_session_data* sd, uint32 account_id, uint32 buyer_id
 
 		// the total was already checked against the zeny limit above
 		int32 zeny = item->amount * pl_sd->buyingstore.items[listidx].price;
-		int32 tax = static_cast<int32>( buyingstore_calc_tax( pl_sd->buyingstore.items[listidx].price, item->amount ) );
+		int32 tax = item->amount * buyingstore_calc_tax( pl_sd->buyingstore.items[listidx].price );
 
 		int32 index = item->index - 2; // TODO: clif::server_index
 
