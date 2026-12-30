@@ -11079,7 +11079,7 @@ Body:
     Hit: Single
     HitCount: 1
     CastTime: 3000
-    Duration1: 300000
+    Duration1: 120000
     CastTimeFlags:
       IgnoreDex: true
     Requires:
