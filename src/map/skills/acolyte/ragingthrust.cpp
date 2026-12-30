@@ -27,7 +27,7 @@ void SkillRagingThrust::calculateSkillRatio(const Damage* wd, const block_list* 
 #ifdef RENEWAL
 	const status_data* sstatus = status_get_status_data(*src);
 
-	base_skillratio += 450 + 50 * skill_lv + sstatus->str; // !TODO: How does STR play a role?
+	base_skillratio += -100 + 450 + 150 * skill_lv + 5 * sstatus->str;
 #else
 	base_skillratio += 140 + 60 * skill_lv;
 #endif
