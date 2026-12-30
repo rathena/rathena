@@ -23,6 +23,7 @@
 #
 ###########################################################################
 # - Type:             Type of Penalty (Exp, Drop, Mvp_Exp, Mvp_Drop)
+#                     MVP monsters use Mvp_Exp and Mvp_Drop instead of Exp and Drop
 #   LevelDifferences: List of level difference between player and monster
 #     - Difference:   Level difference between player and monster
 #       Rate:         Rate applied to original exp or drop rate (0-10000)
