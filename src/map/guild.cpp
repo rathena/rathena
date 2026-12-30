@@ -1693,13 +1693,24 @@ t_exp guild_payexp(map_session_data *sd,t_exp exp) {
 		(per = g->guild.position[per].exp_mode) < 1)
 		return 0;
 
+	// A guild that reached the maximum level does not take experience anymore
+	if (g->guild.guild_lv >= MAX_GUILDLEVEL)
+		return 0;
+
+	int32 i = guild_getindex(g->guild, sd->status.account_id, sd->status.char_id);
+
+	if (i < 0)
+		return 0;
 
 	if (per < 100)
 		exp = exp * per / 100;
 	//Otherwise tax everything.
 
 	c = (struct guild_expcache *)db_data2ptr(guild_expcache_db->ensure(guild_expcache_db, db_i2key(sd->status.char_id), create_expcache, sd));
-	c->exp = util::safe_addition_cap(c->exp, exp, MAX_GUILD_EXP);
+
+	// Do not take more than what the member can still contribute
+	exp = std::min(exp, MAX_GUILD_EXP - util::safe_addition_cap(g->guild.member[i].exp, c->exp, MAX_GUILD_EXP));
+	c->exp += exp;
 
 	return exp;
 }
