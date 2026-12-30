@@ -2375,7 +2375,13 @@ Body:
     Cooldown: 30000
     FixedCastTime: 500
     Requires:
-      SpCost: 8
+      SpCost:
+        - Level: 1
+          Amount: 45
+        - Level: 2
+          Amount: 57
+        - Level: 3
+          Amount: 69
     Status: Suffragium
   - Id: 68
     Name: PR_ASPERSIO
