@@ -33561,7 +33561,7 @@ Body:
     CastTime: 500
     AfterCastActDelay: 1000
     Duration1: 9000
-    Duration2: 1000
+    Duration2: 2000
     Cooldown: 12000
     FixedCastTime: 500
     Requires:
