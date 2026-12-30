@@ -4802,11 +4802,6 @@ static void battle_calc_defense_reduction( Damage* wd, block_list* src, block_li
 			def2 = 1;
 	}
 
-#ifdef RENEWAL
-	if (skill_id == AM_ACIDTERROR)
-		def2 = 0; // Ignore only status defense.
-#endif
-
 	//Damage reduction based on vitality
 	if (tsd) {	//Sd vit-eq
 		int32 skill;
