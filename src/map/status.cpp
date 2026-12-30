@@ -9655,7 +9655,9 @@ t_tick status_get_sc_def(const block_list* src, const block_list* bl, sc_type ty
 		sc = nullptr;
 
 #ifdef RENEWAL
-	uint16 levelAdv = (static_cast<uint16>(pow(max(0, status_get_lv(src) - status_get_lv(bl)), 2)) / 5) * 100;
+	// Resistance is reduced by (level difference)^2 / 5 percent if the source has a higher level than the target
+	int32 levelDiff = max(0, status_get_lv(src) - status_get_lv(bl));
+	int32 levelAdv = levelDiff * levelDiff * 20; // 100 = 1%
 #endif
 
 	switch (type) {
