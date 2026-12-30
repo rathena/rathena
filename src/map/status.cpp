@@ -5329,7 +5329,11 @@ void status_calc_regen(block_list *bl, struct status_data *status, struct regen_
 			val += skill*4 + skill*status->max_hp/500;
 
 		if( (skill=pc_checkskill(sd,TK_HPTIME)) > 0 && sd->state.rest )
+#ifdef RENEWAL
+			val += skill*30 * (status->vit/50 + 1);
+#else
 			val += skill*30 + skill*status->max_hp/500;
+#endif
 		sregen->hp = cap_value(val, 0, SHRT_MAX);
 
 		val = 0;
