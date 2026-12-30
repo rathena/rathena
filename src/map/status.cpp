@@ -3520,6 +3520,11 @@ static uint32 status_calc_maxhp_pc( map_session_data& sd, uint32 vit ){
 
 	double dmax = job->base_hp[level];
 
+	if( sd.class_&JOBL_BABY ){
+		// Baby classes only have 70% of the base HP
+		dmax = floor( dmax * 70 / 100 );
+	}
+
 	if( vit > 0 ){
 		dmax *= ( 1.0 + vit * 0.01 );
 	}
@@ -3570,6 +3575,11 @@ static uint32 status_calc_maxsp_pc( map_session_data& sd, uint32 int_ ){
 	uint32 level = umax( sd.status.base_level, 1 ) - 1;
 
 	double dmax = job->base_sp[level];
+
+	if( sd.class_&JOBL_BABY ){
+		// Baby classes only have 70% of the base SP
+		dmax = floor( dmax * 70 / 100 );
+	}
 
 	if( int_ > 0 ){
 		dmax *= ( 1.0 + int_ * 0.01 );
