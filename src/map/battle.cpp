@@ -1663,36 +1663,26 @@ bool battle_status_block_damage(block_list *src, block_list *target, status_chan
 int64 battle_calc_energycoat_damage(block_list &target, int64 damage) {
 	const status_data *status = status_get_status_data(target);
 	const int64 sp = status->sp;
-	const int64 max_sp = status->max_sp;
 
-	if (sp == 0) {
+	if (sp == 0)
 		status_change_end(&target, SC_ENERGYCOAT);
-		return damage;
-	}
 
-	if (damage <= 0)
+	if (sp == 0 || damage <= 0)
 		return damage;
 
-	int32 step;
+	// SP left in percent, rounded up at the limits
+	const int64 per = i64min((100 * sp + 99) / status->max_sp, 100);
 
-	if (sp >= max_sp * 81 / 100)
-		step = 5;
-	else if (sp >= max_sp * 61 / 100)
-		step = 4;
-	else if (sp >= max_sp * 41 / 100)
-		step = 3;
-	else if (sp >= max_sp * 21 / 100)
-		step = 2;
-	else if (sp >= max_sp / 100)
-		step = 1;
-	else
+	if (per == 0)
 		return damage;
 
-	// SP cost: 1% of the current SP + 0.5% for each step after the first, at least 1 SP
-	status_charge(&target, 0, i64max(1, sp * (5 + 5 * step) / 1000));
+	const int64 step = (per - 1) / 20; // 0-4, one for every 20% SP
 
-	// Reduction: 6% for each step
-	return damage - damage * 6 * step / 100;
+	// SP cost: 1% + 0.5% per step of the current SP, at least 1 SP
+	status_charge(&target, 0, i64max(sp * (10 + 5 * step) / 1000, 1));
+
+	// Reduction: 6% + 6% per step
+	return damage - damage * 6 * (1 + step) / 100;
 }
 
 /**
