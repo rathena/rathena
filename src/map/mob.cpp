@@ -3102,6 +3102,9 @@ int32 mob_dead(mob_data *md, block_list *src, int32 type)
 		if(battle_config.mobs_level_up && md->level > md->db->lv) // [Valaris]
 			bonus += (md->level-md->db->lv)*battle_config.mobs_level_up_exp_rate;
 
+		//Exclude rebirth tap from the attacker count (must only be done once per kill)
+		count -= md->state.rebirth;
+
 		for( i = 0; i < md->dmglog.size(); i++ ){
 			const s_dmglog& entry = md->dmglog[i];
 			int32 flag=1,zeny=0;
@@ -3121,8 +3124,6 @@ int32 mob_dead(mob_data *md, block_list *src, int32 type)
 			// To prevent exploits
 			if (per > 1) per = 1;
 
-			//Exclude rebirth tap from this calculation
-			count -= md->state.rebirth;
 			if (count>1 && battle_config.exp_bonus_attacker) {
 				//Exp bonus per additional attacker.
 				if (count > battle_config.exp_bonus_max_attacker)
