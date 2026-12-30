@@ -17,8 +17,8 @@ void SkillLunaticCarrotBeat::calculateSkillRatio(const Damage *wd, const block_l
 	const map_session_data* sd = BL_CAST(BL_PC, src);
 
 	skillratio += 100 + 100 * skill_lv;
-	if (sd && pc_checkskill(sd, SU_SPIRITOFLIFE))
-		skillratio += skillratio * status_get_hp(src) / status_get_max_hp(src);
+	if (sd != nullptr)
+		skillratio = skillratio * pc_get_spiritoflife_rate(*sd) / 100;
 	if (status_get_lv(src) > 99)
 		skillratio += sstatus->str;
 	RE_LVL_DMOD(100);
@@ -49,8 +49,8 @@ void SkillLunaticCarrotBeat2::calculateSkillRatio(const Damage *wd, const block_
 	const map_session_data* sd = BL_CAST(BL_PC, src);
 
 	skillratio += 100 + 100 * skill_lv;
-	if (sd && pc_checkskill(sd, SU_SPIRITOFLIFE))
-		skillratio += skillratio * status_get_hp(src) / status_get_max_hp(src);
+	if (sd != nullptr)
+		skillratio = skillratio * pc_get_spiritoflife_rate(*sd) / 100;
 	if (status_get_lv(src) > 99)
 		skillratio += sstatus->str;
 	RE_LVL_DMOD(100);

@@ -1406,6 +1406,7 @@ int32 pc_get_skillcooldown( const map_session_data* sd, uint16 skill_id, uint16 
 uint8 pc_checkskill( const map_session_data* sd,uint16 skill_id );
 e_skill_flag pc_checkskill_flag( const map_session_data &sd, uint16 skill_id );
 uint8 pc_checkskill_summoner( const map_session_data* sd, e_summoner_power_type type);
+int32 pc_get_spiritoflife_rate( const map_session_data& sd );
 uint8 pc_checkskill_imperial_guard( const map_session_data* sd, int16 flag);
 int16 pc_checkequip( const map_session_data* sd, int32 pos, bool checkall = false );
 bool pc_checkequip2( const map_session_data* sd, t_itemid nameid, int32 min, int32 max );
