@@ -5439,14 +5439,6 @@ void status_calc_regen_rate(block_list *bl, struct regen_data *regen, status_cha
 	if (sc->getSCE(SC_MAGNIFICAT))
 		regen->rate.sp += 100;
 
-	if (sc->getSCE(SC_REGENERATION)) {
-		const struct status_change_entry *sce = sc->getSCE(SC_REGENERATION);
-		if (!sce->val4) {
-			regen->rate.hp += (sce->val2*100);
-			regen->rate.sp += (sce->val3*100);
-		} else
-			regen->flag &= ~sce->val4; // Remove regen as specified by val4
-	}
 	if(sc->getSCE(SC_GT_REVITALIZE)) {
 		regen->hp += cap_value(regen->hp * sc->getSCE(SC_GT_REVITALIZE)->val3/100, 1, SHRT_MAX);
 		regen->state.walk = 1;
@@ -5505,6 +5497,16 @@ void status_calc_regen_rate(block_list *bl, struct regen_data *regen, status_cha
 		regen->rate.hp += sc->getSCE(SC_SIRCLEOFNATURE)->val2;
 	if (sc->getSCE(SC_SONGOFMANA))
 		regen->rate.sp += sc->getSCE(SC_SONGOFMANA)->val3;
+
+	// Multiplies the recovery speed, so it has to be applied after all other bonuses
+	if (sc->getSCE(SC_REGENERATION)) {
+		const struct status_change_entry *sce = sc->getSCE(SC_REGENERATION);
+		if (!sce->val4) {
+			regen->rate.hp *= std::max( sce->val2, 1 );
+			regen->rate.sp *= std::max( sce->val3, 1 );
+		} else
+			regen->flag &= ~sce->val4; // Remove regen as specified by val4
+	}
 }
 
 void status_calc_state_sub( block_list& bl, status_change& sc, bool start, std::shared_ptr<s_status_change_db> scdb_main, bool& restriction, e_scs_flag flag, e_scs_flag flag_conditional, std::function<bool ( block_list&, status_change&, bool&, const sc_type, const status_change_entry& )> func_switch ){
