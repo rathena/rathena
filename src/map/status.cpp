@@ -9850,7 +9850,8 @@ t_tick status_get_sc_def(const block_list* src, const block_list* bl, sc_type ty
 			tick_def2 = status_get_lv(bl) * 100 + (sd ? sd->status.job_level : 1) * 200;
 			break;
 		case SC_B_TRAP:
-			tick_def = (sd ? sd->status.str : status_get_base_status(bl)->str) * 50; //! TODO: Figure out reduction formula
+			// Resistance: 0.5 seconds for every 10 STR
+			tick_def2 = (sd ? status->str : status_get_base_status(bl)->str) / 10 * 500;
 			break;
 		case SC_NORECOVER_STATE:
 			tick_def2 = status->luk * 100;
@@ -12562,7 +12563,7 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 		/* Rebellion */
 		case SC_B_TRAP:
 			val2 = src->id;
-			val3 = val1 * 25; // -movespeed TODO: Figure out movespeed rate
+			val3 = 90; // -movespeed
 			break;
 		case SC_C_MARKER:
 		case SC_BURNT:
