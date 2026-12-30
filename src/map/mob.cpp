@@ -3714,6 +3714,7 @@ int32 mob_guardian_guildchange(mob_data *md)
 	md->guardian_data->guild_id = g->guild.guild_id;
 	md->guardian_data->emblem_id = g->guild.emblem_id;
 	md->guardian_data->guardup_lv = guild_checkskill(g->guild, GD_GUARDUP);
+	status_calc_mob(md, SCO_NONE); // Replace the Guard Up bonuses of the previous owner
 	memcpy(md->guardian_data->guild_name, g->guild.name, NAME_LENGTH);
 
 	return 1;

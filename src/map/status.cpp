@@ -2795,7 +2795,8 @@ int32 status_calc_mob_(mob_data* md, uint8 opt)
 	if (md->special_state.size)
 		flag|=2;
 
-	if (md->guardian_data && md->guardian_data->guardup_lv)
+	// Only these guardians and the Emperium are affected by the castle's defense and Guard Up
+	if (md->guardian_data != nullptr && (md->mob_id == MOBID_ARCHER_GUARDIAN || md->mob_id == MOBID_KNIGHT_GUARDIAN || md->mob_id == MOBID_SOLDIER_GUARDIAN))
 		flag|=4;
 	if (md->mob_id == MOBID_EMPERIUM)
 		flag|=4;
@@ -2892,30 +2893,42 @@ int32 status_calc_mob_(mob_data* md, uint8 opt)
 
 	status_calc_misc(md, status, md->level);
 
-	if(flag&4) { // Strengthen Guardians - custom value +10% / lv
+	if(flag&4) { // Strengthen Guardians and the Emperium
 		struct map_data *mapdata = map_getmapdata(md->m);
 		std::shared_ptr<guild_castle> gc = castle_db.mapname2gc(mapdata->name);
 
 		if (gc == nullptr)
 			ShowError("status_calc_mob: No castle set at map %s\n", mapdata->name);
-		else if(gc->castle_id < 24 || md->mob_id == MOBID_EMPERIUM) {
+		else {
+			int32 hp_bonus = 1000 * gc->defense;
+
 #ifdef RENEWAL
-			status->max_hp += 50 * (gc->defense / 5);
-#else
-			status->max_hp += 1000 * gc->defense;
+			if (md->mob_id == MOBID_EMPERIUM)
+				hp_bonus = 50 * (gc->defense / 5);
 #endif
+			status->max_hp += hp_bonus;
 			status->hp = status->max_hp;
 			status->def += (gc->defense+2)/3;
 			status->mdef += (gc->defense+2)/3;
 		}
-		if(md->mob_id != MOBID_EMPERIUM) {
-			status->max_hp += 1000 * gc->defense;
-			status->hp = status->max_hp;
-			status->batk += 2 * md->guardian_data->guardup_lv + 8;
-			status->rhw.atk += 2 * md->guardian_data->guardup_lv + 8;
-			status->rhw.atk2 += 2 * md->guardian_data->guardup_lv + 8;
-			status->aspd_rate -= 2 * md->guardian_data->guardup_lv + 3;
+		if (md->mob_id != MOBID_EMPERIUM && md->guardian_data->guardup_lv > 0) {
+			int32 atk_rate = 2 * md->guardian_data->guardup_lv + 8;
+			int32 haste_rate = 2 * md->guardian_data->guardup_lv + 3;
+
+			status->batk += status->batk * atk_rate / 100;
+			status->rhw.atk += status->rhw.atk * atk_rate / 100;
+			status->rhw.atk2 += status->rhw.atk2 * atk_rate / 100;
+			// Officially only the delay between attacks is reduced, but amotion can't be higher than adelay
+			status->adelay -= status->adelay * haste_rate / 100;
+			status->amotion = min(status->amotion, status->adelay);
 		}
+#ifdef RENEWAL
+		// In renewal the weapon attack of monsters is not updated by status_calc_bl_main
+		if (md->mob_id != MOBID_EMPERIUM && !(opt&SCO_FIRST)) {
+			md->status.rhw.atk = status->rhw.atk;
+			md->status.rhw.atk2 = status->rhw.atk2;
+		}
+#endif
 	}
 
 	if (flag&16 && mbl) { // Max HP setting from Summon Flora/marine Sphere
