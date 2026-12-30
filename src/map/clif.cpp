@@ -15266,6 +15266,8 @@ void clif_parse_NoviceDoriDori(int32 fd, map_session_data *sd)
 		case MAPID_SUPER_NOVICE_E:
 		case MAPID_SUPER_BABY_E:
 			sd->state.doridori=1;
+			status_calc_regen(sd, &sd->battle_status, &sd->regen);
+			status_calc_regen_rate(sd, &sd->regen, &sd->sc);
 			break;
 	}
 }
