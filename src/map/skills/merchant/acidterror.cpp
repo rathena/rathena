@@ -14,6 +14,11 @@ SkillAcidTerror::SkillAcidTerror() : WeaponSkillImpl(AM_ACIDTERROR) {
 
 void SkillAcidTerror::calculateSkillRatio(const Damage* wd, const block_list* src, const block_list* target, uint16 skill_lv, int32& base_skillratio, int32 mflag) const {
 #ifdef RENEWAL
+	if (src->type == BL_MOB) {
+		base_skillratio += 100 + 80 * skill_lv;
+		return;
+	}
+
 	const map_session_data* sd = BL_CAST(BL_PC, src);
 
 	base_skillratio += -100 + 200 * skill_lv;
