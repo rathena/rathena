@@ -14988,7 +14988,7 @@ TIMER_FUNC(status_change_timer){
 		break;
 	case SC_STEALTHFIELD_MASTER:
 		if (--(sce->val4) >= 0) {
-			if (!status_charge(bl, 0, status->max_sp * 3 / 100))
+			if (!status_charge(bl, 0, std::max<uint32>(1, status->max_sp / 100)))
 				break;
 			sc_timer_next(sce->val3 + tick);
 			return 0;
