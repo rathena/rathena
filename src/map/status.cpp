@@ -1646,6 +1646,9 @@ int32 status_damage(block_list *src,block_list *target,int64 dhp, int64 dsp, int
 			status_change_end(target, SC_SATURDAYNIGHTFEVER);
 	}
 
+	if (sc && sp && !status->sp && sc->getSCE(SC_ENERGYCOAT))
+		status_change_end(target, SC_ENERGYCOAT);
+
 	// Need to pass original HP damage for the mob damage log
 	dhp = cap_value(dhp, INT_MIN, INT_MAX);
 	switch (target->type) {
