@@ -352,7 +352,7 @@ std::shared_ptr<CharGuild> inter_guild_fromsql( int32 guild_id ){
 	ShowInfo("Guild load request (%d)...\n", guild_id);
 #endif
 
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT g.`name`,c.`name`,g.`guild_lv`,g.`connect_member`,g.`max_member`,g.`average_lv`,g.`exp`,g.`next_exp`,g.`skill_point`,g.`mes1`,g.`mes2`,g.`emblem_len`,g.`emblem_id`,COALESCE(UNIX_TIMESTAMP(g.`last_master_change`),0), g.`emblem_data` "
+	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT g.`name`,c.`name`,g.`guild_lv`,g.`connect_member`,g.`max_member`,g.`average_lv`,g.`exp`,g.`next_exp`,g.`skill_point`,g.`mes1`,g.`mes2`,g.`emblem_len`,g.`emblem_id`,COALESCE(UNIX_TIMESTAMP(g.`last_master_change`),0), g.`emblem_data`, g.`char_id` "
 		"FROM `%s` g LEFT JOIN `%s` c ON c.`char_id` = g.`char_id` WHERE g.`guild_id`='%d'", schema_config.guild_db, schema_config.char_db, guild_id) )
 	{
 		Sql_ShowDebug(sql_handle);
@@ -386,6 +386,7 @@ std::shared_ptr<CharGuild> inter_guild_fromsql( int32 guild_id ){
 	Sql_GetData(sql_handle, 11, &data, &len); g->guild.emblem_len = atoi(data);
 	Sql_GetData(sql_handle, 12, &data, &len); g->guild.emblem_id = atoi(data);
 	Sql_GetData(sql_handle, 13, &data, nullptr); g->guild.last_leader_change = atoi(data);
+	Sql_GetData(sql_handle, 15, &data, nullptr); uint32 master_id = strtoul(data, nullptr, 10);
 	Sql_GetData(sql_handle, 14, &data, &len);
 	// convert emblem data from hexadecimal to binary
 	//TODO: why not store it in the db as binary directly? [ultramage]
@@ -409,9 +410,9 @@ std::shared_ptr<CharGuild> inter_guild_fromsql( int32 guild_id ){
 		++data;
 	}
 
-	// load guild member info
+	// load guild member info, the guild master always has to be the first member
 	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `c`.`account_id`,`m`.`char_id`,`c`.`hair`,`c`.`hair_color`,`c`.`sex`,`c`.`class`,`c`.`base_level`,`m`.`exp`,`c`.`online`,`m`.`position`,`c`.`name`,coalesce(UNIX_TIMESTAMP(`c`.`last_login`),0) "
-		"FROM `%s` `m` INNER JOIN `%s` `c` on `c`.`char_id`=`m`.`char_id` WHERE `m`.`guild_id`='%d' ORDER BY `position`", schema_config.guild_member_db, schema_config.char_db, guild_id) )
+		"FROM `%s` `m` INNER JOIN `%s` `c` on `c`.`char_id`=`m`.`char_id` WHERE `m`.`guild_id`='%d' ORDER BY `m`.`char_id`='%u' DESC, `position`", schema_config.guild_member_db, schema_config.char_db, guild_id, master_id) )
 	{
 		Sql_ShowDebug(sql_handle);
 		return nullptr;
@@ -444,6 +445,8 @@ std::shared_ptr<CharGuild> inter_guild_fromsql( int32 guild_id ){
 		Sql_GetData(sql_handle,  9, &data, nullptr); m->position = atoi(data);
 		if( m->position >= MAX_GUILDPOSITION ) // Fix reduction of MAX_GUILDPOSITION [PoW]
 			m->position = MAX_GUILDPOSITION - 1;
+		if( m->char_id == master_id )
+			m->position = 0;
 		Sql_GetData(sql_handle, 10, &data, &len); memcpy(m->name, data, zmin(len, NAME_LENGTH));
 		Sql_GetData(sql_handle, 11, &data, nullptr); m->last_login = atoi(data);
 		m->modified = GS_MEMBER_UNMODIFIED;
@@ -1541,13 +1544,7 @@ int32 mapif_parse_GuildMemberInfoChange(int32 fd,int32 guild_id,uint32 account_i
 	{
 		case GMI_POSITION:
 		  {
-			int16 position = *((int16 *)data);
-
-			// Position 0 belongs to the guild master only and is assigned in mapif_parse_GuildMasterChange
-			if( i == 0 || position <= 0 || position >= MAX_GUILDPOSITION )
-				break;
-
-			g->guild.member[i].position = position;
+			g->guild.member[i].position=*((int16 *)data);
 			g->guild.member[i].modified = GS_MEMBER_MODIFIED;
 			mapif_guild_memberinfochanged(guild_id,account_id,char_id,type,data,len);
 			g->save_flag |= GS_MEMBER;

@@ -14375,7 +14375,8 @@ void clif_parse_GuildChangeMemberPosition( int32 fd, map_session_data *sd ){
 
 			// No further entries will be processed - the requesting player lost his guild master status
 			return;
-		}else if( entry.position > 0 ){
+		}else if( entry.position > 0 && entry.position < MAX_GUILDPOSITION && entry.CID != sd->status.char_id ){
+			// The guild master always keeps position 0
 			guild_change_memberposition( sd->status.guild_id, entry.AID, entry.CID, entry.position );
 		}
 	}
