@@ -1450,7 +1450,7 @@ int32 inter_parse_frommap(int32 fd)
 	case 0x3009: mapif_parse_broadcast_item(fd); break;
 	default:
 		if(  inter_party_parse_frommap( fd, len )
-		  || inter_guild_parse_frommap(fd)
+		  || inter_guild_parse_frommap( fd, len )
 		  || inter_storage_parse_frommap(fd)
 		  || inter_pet_parse_frommap(fd)
 		  || inter_homunculus_parse_frommap(fd)

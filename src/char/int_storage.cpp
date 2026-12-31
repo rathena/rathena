@@ -5,6 +5,7 @@
 #include "int_storage.hpp"
 
 #include <memory>
+#include <vector>
 
 #include <cstdlib>
 #include <cstring>
@@ -17,6 +18,7 @@
 #include <common/strlib.hpp> // StringBuf
 
 #include "char.hpp"
+#include "char_mapif.hpp"
 #include "inter.hpp"
 #include "int_guild.hpp"
 
@@ -89,19 +91,31 @@ bool storage_fromsql(Sql* handle, uint32 account_id, struct s_storage* p)
 
 /**
  * Save guild_storage data to sql
+ * Runs in a thread
  * @param guild_id: Guild ID to save
  * @param p: Guild Storage entries
  * @return True if success, False if failed
  */
-bool guild_storage_tosql(int32 guild_id, struct s_storage* p)
+static bool guild_storage_tosql( Sql* handle, int32 guild_id, const struct s_storage* p )
 {
 	//ShowInfo("Guild Storage has been saved (GID: %d)\n", guild_id);
-	std::shared_ptr<struct s_storage> stor = std::make_shared<struct s_storage>( *p );
-	int32 max = inter_guild_storagemax(guild_id);
+	return char_memitemdata_to_sql( handle, p->u.items_guild, inter_guild_storagemax( handle, guild_id ), guild_id, TABLE_GUILD_STORAGE, p->stor_id ) == 0;
+}
 
-	char_save_run( guild_id, [stor, guild_id, max]( Sql* handle ){
-		return char_memitemdata_to_sql(handle, stor->u.items_guild, max, guild_id, TABLE_GUILD_STORAGE, stor->stor_id) == 0;
-	} );
+/**
+ * Checks if a guild exists
+ * Runs in a thread
+ */
+static bool guild_exists( Sql* handle, int32 guild_id, bool& exists ){
+	exists = false;
+
+	if( SQL_ERROR == Sql_Query( handle, "SELECT `guild_id` FROM `%s` WHERE `guild_id`='%d'", schema_config.guild_db, guild_id ) ){
+		Sql_ShowDebug( handle );
+		return false;
+	}
+
+	exists = Sql_NumRows( handle ) > 0;
+	Sql_FreeResult( handle );
 
 	return true;
 }
@@ -159,47 +173,50 @@ void inter_storage_sql_final(void)
  */
 bool mapif_load_guild_storage(int32 fd,uint32 account_id,int32 guild_id, char flag)
 {
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `guild_id` FROM `%s` WHERE `guild_id`='%d'", schema_config.guild_db, guild_id) )
-		Sql_ShowDebug(sql_handle);
-	else if( Sql_NumRows(sql_handle) > 0 )
-	{// guild exists
-		std::shared_ptr<struct s_storage> stor = std::make_shared<struct s_storage>();
-		int32 max = inter_guild_storagemax(guild_id);
+	std::shared_ptr<struct s_storage> stor = std::make_shared<struct s_storage>();
+	std::shared_ptr<bool> exists = std::make_shared<bool>( false );
 
-		Sql_FreeResult(sql_handle);
+	char_save_run( guild_id, [stor, exists, guild_id]( Sql* handle ){
+		if( !guild_exists( handle, guild_id, *exists ) ){
+			return false;
+		}
 
-		char_save_run( guild_id, [stor, guild_id, max]( Sql* handle ){
-			return guild_storage_fromsql(handle, guild_id, max, stor.get());
-		}, [stor, fd, account_id, guild_id, flag]( bool success ){
-			// The map-server could be gone
-			if( !session_isActive( fd ) || !session[fd]->flag.server ){
-				return;
-			}
+		return !*exists || guild_storage_fromsql( handle, guild_id, inter_guild_storagemax( handle, guild_id ), stor.get() );
+	}, [stor, exists, fd, account_id, guild_id, flag]( bool success ){
+		// The map-server could be gone
+		if( !chmapif_is_connected( fd ) ){
+			return;
+		}
 
-			WFIFOHEAD(fd, sizeof(struct s_storage)+13);
+		if( !*exists ){
+			// guild does not exist
+			WFIFOHEAD(fd, 12);
 			WFIFOW(fd,0) = 0x3818;
-			WFIFOW(fd,2) = sizeof(struct s_storage)+13;
+			WFIFOW(fd,2) = 12;
 			WFIFOL(fd,4) = account_id;
-			WFIFOL(fd,8) = guild_id;
-			WFIFOB(fd,12) = flag; //1 open storage, 0 don't open
-			memcpy(WFIFOP(fd,13), stor.get(), sizeof(struct s_storage));
-			WFIFOSET(fd, WFIFOW(fd,2));
-		} );
-		return true;
-	}
-	// guild does not exist
-	Sql_FreeResult(sql_handle);
-	WFIFOHEAD(fd, 12);
-	WFIFOW(fd,0) = 0x3818;
-	WFIFOW(fd,2) = 12;
-	WFIFOL(fd,4) = account_id;
-	WFIFOL(fd,8) = 0;
-	WFIFOSET(fd, 12);
-	return false;
+			WFIFOL(fd,8) = 0;
+			WFIFOSET(fd, 12);
+			return;
+		}
+
+		WFIFOHEAD(fd, sizeof(struct s_storage)+13);
+		WFIFOW(fd,0) = 0x3818;
+		WFIFOW(fd,2) = sizeof(struct s_storage)+13;
+		WFIFOL(fd,4) = account_id;
+		WFIFOL(fd,8) = guild_id;
+		WFIFOB(fd,12) = flag; //1 open storage, 0 don't open
+		memcpy(WFIFOP(fd,13), stor.get(), sizeof(struct s_storage));
+		WFIFOSET(fd, WFIFOW(fd,2));
+	} );
+	return true;
 }
 
 void mapif_save_guild_storage_ack(int32 fd,uint32 account_id,int32 guild_id,int32 fail)
 {
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return;
+
 	WFIFOHEAD(fd,11);
 	WFIFOW(fd,0)=0x3819;
 	WFIFOL(fd,2)=account_id;
@@ -235,16 +252,22 @@ bool mapif_parse_SaveGuildStorage(int32 fd)
 	}
 	else
 	{
-		if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `guild_id` FROM `%s` WHERE `guild_id`='%d'", schema_config.guild_db, guild_id) )
-			Sql_ShowDebug(sql_handle);
-		else if( Sql_NumRows(sql_handle) > 0 )
-		{// guild exists
-			Sql_FreeResult(sql_handle);
-			guild_storage_tosql(guild_id, (struct s_storage*)RFIFOP(fd,12));
-			mapif_save_guild_storage_ack(fd, RFIFOL(fd,4), guild_id, 0);
-			return false;
-		}
-		Sql_FreeResult(sql_handle);
+		std::shared_ptr<struct s_storage> stor = std::make_shared<struct s_storage>();
+		std::shared_ptr<bool> exists = std::make_shared<bool>( false );
+		uint32 account_id = RFIFOL(fd,4);
+
+		memcpy( stor.get(), RFIFOP(fd,12), sizeof( struct s_storage ) );
+
+		char_save_run( guild_id, [stor, exists, guild_id]( Sql* handle ){
+			if( !guild_exists( handle, guild_id, *exists ) ){
+				return false;
+			}
+
+			return !*exists || guild_storage_tosql( handle, guild_id, stor.get() );
+		}, [exists, fd, account_id, guild_id]( bool success ){
+			mapif_save_guild_storage_ack( fd, account_id, guild_id, success && *exists ? 0 : 1 );
+		} );
+		return false;
 	}
 	mapif_save_guild_storage_ack(fd, RFIFOL(fd,4), guild_id, 1);
 	return true;
@@ -257,12 +280,17 @@ bool mapif_parse_SaveGuildStorage(int32 fd)
  */
 void mapif_itembound_ack(int32 fd, int32 account_id, int32 guild_id)
 {
+	char_unset_session_flag(account_id, 1);
+
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return;
+
 	WFIFOHEAD(fd,8);
 	WFIFOW(fd,0) = 0x3856;
 	WFIFOL(fd,2) = account_id;
 	WFIFOW(fd,6) = guild_id;
 	WFIFOSET(fd,8);
-	char_unset_session_flag(account_id, 1);
 }
 
 /**
@@ -280,6 +308,10 @@ void mapif_itembound_ack(int32 fd, int32 account_id, int32 guild_id)
 void mapif_itembound_store2gstorage(int32 fd, int32 guild_id, struct item items[], uint16 count) {
 	int32 size = 8 + sizeof(struct item) * MAX_INVENTORY, i;
 
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return;
+
 	WFIFOHEAD(fd, size);
 	WFIFOW(fd, 0) = 0x3857;
 	WFIFOW(fd, 2) = size;
@@ -294,18 +326,18 @@ void mapif_itembound_store2gstorage(int32 fd, int32 guild_id, struct item items[
 }
 
 /**
- * ZI 0x3056 <char_id>.L <account_id>.L <guild_id>.W
- * Pulls guild bound items for offline characters
- * @author [Akinari]
+ * Takes the guild bound items of an offline character from the inventory
+ * Runs in a thread
+ * @param items: Receives the items that were removed
  */
-bool mapif_parse_itembound_retrieve(int32 fd)
+static bool itembound_retrieve( Sql* handle, uint32 char_id, std::vector<struct item>& items )
 {
 	StringBuf buf;
-	SqlStmt stmt{ *sql_handle };
-	uint16 i = 0, count = 0;
-	struct item item, items[MAX_INVENTORY];
-	int32 j, guild_id = RFIFOW(fd,10);
-	uint32 char_id = RFIFOL(fd,2), account_id = RFIFOL(fd,6);
+	SqlStmt stmt{ *handle };
+	struct item item = {};
+	int32 j;
+
+	items.clear();
 
 	StringBuf_Init(&buf);
 
@@ -324,8 +356,7 @@ bool mapif_parse_itembound_retrieve(int32 fd)
 		SQL_ERROR == stmt.Execute() )
 	{
 		SqlStmt_ShowDebug(stmt);
-		mapif_itembound_ack(fd,account_id,guild_id);
-		return true;
+		return false;
 	}
 
 	stmt.BindColumn(0, SQLDT_INT32, &item.id);
@@ -346,18 +377,11 @@ bool mapif_parse_itembound_retrieve(int32 fd)
 		stmt.BindColumn(12+MAX_SLOTS+j*3, SQLDT_INT16, &item.option[j].value);
 		stmt.BindColumn(13+MAX_SLOTS+j*3, SQLDT_CHAR, &item.option[j].param);
 	}
-	memset(&items, 0, sizeof(items));
-	while( SQL_SUCCESS == stmt.NextRow() )
-		memcpy(&items[count++], &item, sizeof(struct item));
-	Sql_FreeResult(sql_handle);
+	while( items.size() < MAX_INVENTORY && SQL_SUCCESS == stmt.NextRow() )
+		items.push_back( item );
 
-	ShowInfo("Found '" CL_WHITE "%d" CL_RESET "' guild bound item(s) from CID = " CL_WHITE "%d" CL_RESET ", AID = %d, Guild ID = " CL_WHITE "%d" CL_RESET ".\n", count, char_id, account_id, guild_id);
-	if (!count) { //No items found - No need to continue
-		mapif_itembound_ack(fd,account_id,guild_id);
+	if( items.empty() ) //No items found - No need to continue
 		return true;
-	}
-
-	char_set_session_flag(account_id, 1);
 
 	// Delete bound items from player's inventory
 	StringBuf_Clear(&buf);
@@ -366,12 +390,8 @@ bool mapif_parse_itembound_retrieve(int32 fd)
 		SQL_ERROR == stmt.Execute() )
 	{
 		SqlStmt_ShowDebug(stmt);
-		mapif_itembound_ack(fd,account_id,guild_id);
-		return true;
+		return false;
 	}
-
-	// Send the deleted items to map-server to store them in guild storage [Cydh]
-	mapif_itembound_store2gstorage(fd, guild_id, items, count);
 
 	// Verifies equip bitmasks (see item.equip) and handles the sql statement
 #define CHECK_REMOVE(var,mask,token,num) {\
@@ -385,16 +405,16 @@ bool mapif_parse_itembound_retrieve(int32 fd)
 
 	StringBuf_Clear(&buf);
 	j = 0;
-	for (i = 0; i < count && i < MAX_INVENTORY; i++) {
-		if (!&items[i] || !items[i].equip)
+	for( const struct item& it : items ){
+		if( !it.equip )
 			continue;
 		// Equips can be at more than one slot at the same time
-		CHECK_REMOVE(items[i].equip, EQP_HAND_R, weapon, 0);
-		CHECK_REMOVE(items[i].equip, EQP_HAND_L, shield, 1);
-		CHECK_REMOVE(items[i].equip, EQP_HEAD_TOP|EQP_COSTUME_HEAD_TOP, head_top, 2);
-		CHECK_REMOVE(items[i].equip, EQP_HEAD_MID|EQP_COSTUME_HEAD_MID, head_mid, 3);
-		CHECK_REMOVE(items[i].equip, EQP_HEAD_LOW|EQP_COSTUME_HEAD_LOW, head_bottom, 4);
-		CHECK_REMOVE(items[i].equip, EQP_GARMENT|EQP_COSTUME_GARMENT, robe, 5);
+		CHECK_REMOVE(it.equip, EQP_HAND_R, weapon, 0);
+		CHECK_REMOVE(it.equip, EQP_HAND_L, shield, 1);
+		CHECK_REMOVE(it.equip, EQP_HEAD_TOP|EQP_COSTUME_HEAD_TOP, head_top, 2);
+		CHECK_REMOVE(it.equip, EQP_HEAD_MID|EQP_COSTUME_HEAD_MID, head_mid, 3);
+		CHECK_REMOVE(it.equip, EQP_HEAD_LOW|EQP_COSTUME_HEAD_LOW, head_bottom, 4);
+		CHECK_REMOVE(it.equip, EQP_GARMENT|EQP_COSTUME_GARMENT, robe, 5);
 	}
 
 #undef CHECK_REMOVE
@@ -409,13 +429,46 @@ bool mapif_parse_itembound_retrieve(int32 fd)
 			SQL_ERROR == stmt.Execute() )
 		{
 			SqlStmt_ShowDebug(stmt);
-			mapif_itembound_ack(fd,account_id,guild_id);
-			return true;
+			return false;
 		}
 	}
 
-	char_unset_session_flag(account_id, 1);
-	return false;
+	return true;
+}
+
+/**
+ * ZI 0x3056 <char_id>.L <account_id>.L <guild_id>.W
+ * Pulls guild bound items for offline characters
+ * @author [Akinari]
+ */
+bool mapif_parse_itembound_retrieve(int32 fd)
+{
+	int32 guild_id = RFIFOW(fd,10);
+	uint32 char_id = RFIFOL(fd,2), account_id = RFIFOL(fd,6);
+	std::shared_ptr<std::vector<struct item>> items = std::make_shared<std::vector<struct item>>();
+
+	char_set_session_flag(account_id, 1);
+
+	char_save_run( account_id, [items, char_id]( Sql* handle ){
+		return char_save_transaction( handle, [&](){
+			return itembound_retrieve( handle, char_id, *items );
+		} );
+	}, [items, fd, char_id, account_id, guild_id]( bool success ){
+		if( success ){
+			ShowInfo("Found '" CL_WHITE "%" PRIuPTR CL_RESET "' guild bound item(s) from CID = " CL_WHITE "%d" CL_RESET ", AID = %d, Guild ID = " CL_WHITE "%d" CL_RESET ".\n", items->size(), char_id, account_id, guild_id);
+		}
+
+		if( !success || items->empty() ){
+			mapif_itembound_ack(fd,account_id,guild_id);
+			return;
+		}
+
+		// Send the deleted items to map-server to store them in guild storage [Cydh]
+		mapif_itembound_store2gstorage( fd, guild_id, items->data(), static_cast<uint16>( items->size() ) );
+		char_unset_session_flag(account_id, 1);
+	} );
+
+	return true;
 }
 #endif
 
@@ -499,7 +552,7 @@ bool mapif_parse_StorageLoad(int32 fd) {
 		}
 	}, [stor, fd, type, aid]( bool success ){
 		// The map-server could be gone
-		if( session_isActive( fd ) && session[fd]->flag.server ){
+		if( chmapif_is_connected( fd ) ){
 			mapif_storage_data_loaded(fd, aid, type, stor.get(), success);
 		}
 	} );

@@ -146,7 +146,8 @@ static std::vector<const char*> char_save_tables(){
 		schema_config.skill_db, schema_config.memo_db, schema_config.friend_db, schema_config.hotkey_db, schema_config.mercenary_owner_db,
 		schema_config.mercenary_db, schema_config.skillcooldown_mercenary_db, schema_config.homunculus_db, schema_config.skill_homunculus_db,
 		schema_config.skillcooldown_homunculus_db, schema_config.elemental_db, schema_config.pet_db, schema_config.char_reg_num_table,
-		schema_config.char_reg_str_table, schema_config.acc_reg_num_table, schema_config.acc_reg_str_table, schema_config.mail_db, schema_config.mail_attachment_db, schema_config.auction_db, schema_config.party_db, schema_config.scdata_db, schema_config.skillcooldown_db, schema_config.bonus_script_db, schema_config.quest_db,
+		schema_config.char_reg_str_table, schema_config.acc_reg_num_table, schema_config.acc_reg_str_table, schema_config.mail_db, schema_config.mail_attachment_db, schema_config.auction_db, schema_config.party_db, schema_config.guild_db, schema_config.guild_member_db,
+		schema_config.guild_position_db, schema_config.guild_alliance_db, schema_config.guild_expulsion_db, schema_config.guild_skill_db, schema_config.guild_castle_db, schema_config.scdata_db, schema_config.skillcooldown_db, schema_config.bonus_script_db, schema_config.quest_db,
 		schema_config.achievement_table };
 
 	for( const auto& storage : interServerDb ){
@@ -1005,7 +1006,7 @@ bool char_memitemdata_from_sql(Sql* handle, struct s_storage* p, int32 max, int3
 			tablename = schema_config.guild_storage_db;
 			selectoption = "guild_id";
 			storage = p->u.items_guild;
-			max2 = inter_guild_storagemax(id);
+			max2 = max;
 			break;
 		default:
 			ShowError("Invalid table name!\n");
@@ -2128,7 +2129,7 @@ static void char_delete_checked( std::shared_ptr<s_char_delete> data, std::funct
 		}
 
 		if( data->guild_master )
-			mapif_parse_BreakGuild( 0, data->guild_id );
+			inter_guild_break( data->guild_id );
 		else if( data->guild_id )
 			inter_guild_leave( data->guild_id, data->account_id, data->char_id );// Leave your guild.
 

@@ -9,6 +9,7 @@
 #include <common/cbasetypes.hpp>
 #include <common/database.hpp>
 #include <common/mmo.hpp>
+#include <common/sql.hpp>
 
 enum e_guild_action : uint32 {
 	GS_BASIC = 0x0001,
@@ -54,16 +55,17 @@ public:
 	uint16 save_flag;
 };
 
-int32 inter_guild_parse_frommap(int32 fd);
+int32 inter_guild_parse_frommap( int32 fd, int32 len );
 void inter_guild_sql_init(void);
 void inter_guild_sql_final(void);
-int32 inter_guild_leave(int32 guild_id,uint32 account_id,uint32 char_id);
-int32 mapif_parse_BreakGuild(int32 fd,int32 guild_id);
+void inter_guild_leave( int32 guild_id, uint32 account_id, uint32 char_id );
+void inter_guild_break( int32 guild_id );
 int32 inter_guild_broken(int32 guild_id);
-int32 inter_guild_sex_changed(int32 guild_id,uint32 account_id,uint32 char_id, int16 gender);
-int32 inter_guild_charname_changed(int32 guild_id,uint32 account_id, uint32 char_id, char *name);
-int32 inter_guild_CharOnline(uint32 char_id, int32 guild_id);
-int32 inter_guild_CharOffline(uint32 char_id, int32 guild_id);
-uint16 inter_guild_storagemax(int32 guild_id);
+void inter_guild_sex_changed( int32 guild_id, uint32 account_id, uint32 char_id, int16 gender );
+void inter_guild_charname_changed( int32 guild_id, uint32 account_id, uint32 char_id, const char* name );
+void inter_guild_CharOnline( uint32 char_id, int32 guild_id );
+void inter_guild_CharOffline( uint32 char_id, int32 guild_id );
+/// Runs in a thread
+uint16 inter_guild_storagemax( Sql* handle, int32 guild_id );
 
 #endif /* INT_GUILD_HPP */
