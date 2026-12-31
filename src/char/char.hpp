@@ -309,6 +309,7 @@ void char_save_init( const struct s_sql_login& login );
 /// Finishes all saves
 void char_save_final();
 /// Saves data of characters in an own thread. The saves run one after the other in the order they were added.
+/// Data that was saved before can be loaded in the same way.
 /// @param save: Runs in the thread. Can only use its handle and data that was copied, returns whether it was successful.
 /// @param done: Runs in the main thread afterwards.
 void char_save_run( std::function<bool( Sql* handle )> save, std::function<void( bool success )> done );
@@ -319,7 +320,7 @@ enum e_char_del_response char_delete(struct char_session_data* sd, uint32 char_i
 int32 char_rename_char_sql(struct char_session_data *sd, uint32 char_id);
 int32 char_divorce_char_sql(int32 partner_id1, int32 partner_id2);
 int32 char_memitemdata_to_sql(Sql* handle, const struct item items[], int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id);
-bool char_memitemdata_from_sql(struct s_storage* p, int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id);
+bool char_memitemdata_from_sql(Sql* handle, struct s_storage* p, int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id);
 
 int32 char_married(int32 pl1,int32 pl2);
 int32 char_child(int32 parent_id, int32 child_id);

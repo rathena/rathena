@@ -1264,6 +1264,60 @@ int32 chmapif_parse_reqcharunban(int32 fd){
 	return 1;
 }
 
+/// Sends the bonus scripts of a character and removes them from the database
+static void chmapif_bonus_script_send( int32 fd, uint32 cid ){
+	uint8 num_rows = 0;
+	struct bonus_script_data tmp_bsdata;
+	SqlStmt stmt{ *sql_handle };
+
+	if (SQL_ERROR == stmt.Prepare(
+		"SELECT `script`, `tick`, `flag`, `type`, `icon` FROM `%s` WHERE `char_id` = '%d' LIMIT %d",
+		schema_config.bonus_script_db, cid, MAX_PC_BONUS_SCRIPT) ||
+		SQL_ERROR == stmt.Execute() ||
+		SQL_ERROR == stmt.BindColumn(0, SQLDT_STRING, &tmp_bsdata.script_str, sizeof(tmp_bsdata.script_str)) ||
+		SQL_ERROR == stmt.BindColumn(1, SQLDT_INT64, &tmp_bsdata.tick) ||
+		SQL_ERROR == stmt.BindColumn(2, SQLDT_UINT16, &tmp_bsdata.flag) ||
+		SQL_ERROR == stmt.BindColumn(3, SQLDT_UINT8,  &tmp_bsdata.type) ||
+		SQL_ERROR == stmt.BindColumn(4, SQLDT_INT16,  &tmp_bsdata.icon)
+		)
+	{
+		SqlStmt_ShowDebug(stmt);
+		return;
+	}
+
+	if ((num_rows = (uint8)stmt.NumRows()) > 0) {
+		uint8 i;
+		uint32 size = 9 + num_rows * sizeof(struct bonus_script_data);
+
+		WFIFOHEAD(fd, size);
+		WFIFOW(fd, 0) = 0x2b2f;
+		WFIFOW(fd, 2) = size;
+		WFIFOL(fd, 4) = cid;
+		WFIFOB(fd, 8) = num_rows;
+
+		for (i = 0; i < num_rows && SQL_SUCCESS == stmt.NextRow(); i++) {
+			struct bonus_script_data bsdata;
+			memset(&bsdata, 0, sizeof(bsdata));
+			memset(bsdata.script_str, '\0', sizeof(bsdata.script_str));
+
+			safestrncpy(bsdata.script_str, tmp_bsdata.script_str, strlen(tmp_bsdata.script_str)+1);
+			bsdata.tick = tmp_bsdata.tick;
+			bsdata.flag = tmp_bsdata.flag;
+			bsdata.type = tmp_bsdata.type;
+			bsdata.icon = tmp_bsdata.icon;
+			memcpy(WFIFOP(fd, 9 + i * sizeof(struct bonus_script_data)), &bsdata, sizeof(struct bonus_script_data));
+		}
+
+		WFIFOSET(fd, size);
+
+		ShowInfo("Bonus Script loaded for CID=%d. Total: %d.\n", cid, i);
+
+		if (SQL_ERROR == stmt.Prepare("DELETE FROM `%s` WHERE `char_id`='%d'",schema_config.bonus_script_db,cid) ||
+			SQL_ERROR == stmt.Execute())
+			SqlStmt_ShowDebug(stmt);
+	}
+}
+
 /**
  * ZA 0x2b2d
  * <cmd>.W <char_id>.L
@@ -1276,61 +1330,20 @@ int32 chmapif_parse_reqcharunban(int32 fd){
 int32 chmapif_bonus_script_get(int32 fd) {
 	if (RFIFOREST(fd) < 6)
 		return 0;
-	else {
-		uint8 num_rows = 0;
-		uint32 cid = RFIFOL(fd,2);
-		struct bonus_script_data tmp_bsdata;
-		SqlStmt stmt{ *sql_handle };
 
-		RFIFOSKIP(fd,6);
+	uint32 cid = RFIFOL(fd,2);
 
-		if (SQL_ERROR == stmt.Prepare(
-			"SELECT `script`, `tick`, `flag`, `type`, `icon` FROM `%s` WHERE `char_id` = '%d' LIMIT %d",
-			schema_config.bonus_script_db, cid, MAX_PC_BONUS_SCRIPT) ||
-			SQL_ERROR == stmt.Execute() ||
-			SQL_ERROR == stmt.BindColumn(0, SQLDT_STRING, &tmp_bsdata.script_str, sizeof(tmp_bsdata.script_str)) ||
-			SQL_ERROR == stmt.BindColumn(1, SQLDT_INT64, &tmp_bsdata.tick) ||
-			SQL_ERROR == stmt.BindColumn(2, SQLDT_UINT16, &tmp_bsdata.flag) ||
-			SQL_ERROR == stmt.BindColumn(3, SQLDT_UINT8,  &tmp_bsdata.type) ||
-			SQL_ERROR == stmt.BindColumn(4, SQLDT_INT16,  &tmp_bsdata.icon)
-			)
-		{
-			SqlStmt_ShowDebug(stmt);
-			return 1;
+	RFIFOSKIP(fd,6);
+
+	// The scripts need the inventory. If it is still loaded by the thread, it has to be sent before.
+	char_save_run( []( Sql* handle ){
+		return true;
+	}, [fd, cid]( bool success ){
+		if( session_isActive( fd ) && session[fd]->flag.server ){
+			chmapif_bonus_script_send( fd, cid );
 		}
+	} );
 
-		if ((num_rows = (uint8)stmt.NumRows()) > 0) {
-			uint8 i;
-			uint32 size = 9 + num_rows * sizeof(struct bonus_script_data);
-
-			WFIFOHEAD(fd, size);
-			WFIFOW(fd, 0) = 0x2b2f;
-			WFIFOW(fd, 2) = size;
-			WFIFOL(fd, 4) = cid;
-			WFIFOB(fd, 8) = num_rows;
-
-			for (i = 0; i < num_rows && SQL_SUCCESS == stmt.NextRow(); i++) {
-				struct bonus_script_data bsdata;
-				memset(&bsdata, 0, sizeof(bsdata));
-				memset(bsdata.script_str, '\0', sizeof(bsdata.script_str));
-
-				safestrncpy(bsdata.script_str, tmp_bsdata.script_str, strlen(tmp_bsdata.script_str)+1);
-				bsdata.tick = tmp_bsdata.tick;
-				bsdata.flag = tmp_bsdata.flag;
-				bsdata.type = tmp_bsdata.type;
-				bsdata.icon = tmp_bsdata.icon;
-				memcpy(WFIFOP(fd, 9 + i * sizeof(struct bonus_script_data)), &bsdata, sizeof(struct bonus_script_data));
-			}
-
-			WFIFOSET(fd, size);
-
-			ShowInfo("Bonus Script loaded for CID=%d. Total: %d.\n", cid, i);
-
-			if (SQL_ERROR == stmt.Prepare("DELETE FROM `%s` WHERE `char_id`='%d'",schema_config.bonus_script_db,cid) ||
-				SQL_ERROR == stmt.Execute())
-				SqlStmt_ShowDebug(stmt);
-		}
-	}
 	return 1;
 }
 

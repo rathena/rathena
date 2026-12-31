@@ -59,9 +59,9 @@ int32 cart_tosql(Sql* handle, uint32 char_id, const struct s_storage* p)
  * @param p: Inventory entries
  * @return True if success, False if failed
  */
-bool inventory_fromsql(uint32 char_id, struct s_storage* p)
+bool inventory_fromsql(Sql* handle, uint32 char_id, struct s_storage* p)
 {
-	return char_memitemdata_from_sql( p, MAX_INVENTORY, char_id, TABLE_INVENTORY, p->stor_id );
+	return char_memitemdata_from_sql( handle, p, MAX_INVENTORY, char_id, TABLE_INVENTORY, p->stor_id );
 }
 
 /**
@@ -70,9 +70,9 @@ bool inventory_fromsql(uint32 char_id, struct s_storage* p)
  * @param p: Cart entries
  * @return True if success, False if failed
  */
-bool cart_fromsql(uint32 char_id, struct s_storage* p)
+bool cart_fromsql(Sql* handle, uint32 char_id, struct s_storage* p)
 {
-	return char_memitemdata_from_sql( p, MAX_CART, char_id, TABLE_CART, p->stor_id );
+	return char_memitemdata_from_sql( handle, p, MAX_CART, char_id, TABLE_CART, p->stor_id );
 }
 
 /**
@@ -82,9 +82,9 @@ bool cart_fromsql(uint32 char_id, struct s_storage* p)
  * @param stor_id: Storage ID
  * @return True if success, False if failed
  */
-bool storage_fromsql(uint32 account_id, struct s_storage* p)
+bool storage_fromsql(Sql* handle, uint32 account_id, struct s_storage* p)
 {
-	return char_memitemdata_from_sql( p, MAX_STORAGE, account_id, TABLE_STORAGE, p->stor_id );
+	return char_memitemdata_from_sql( handle, p, MAX_STORAGE, account_id, TABLE_STORAGE, p->stor_id );
 }
 
 /**
@@ -112,9 +112,9 @@ bool guild_storage_tosql(int32 guild_id, struct s_storage* p)
  * @param p: Guild Storage entries
  * @return True if success, False if failed
  */
-bool guild_storage_fromsql(int32 guild_id, struct s_storage* p)
+bool guild_storage_fromsql(Sql* handle, int32 guild_id, int32 max, struct s_storage* p)
 {
-	return char_memitemdata_from_sql( p, inter_guild_storagemax(guild_id), guild_id, TABLE_GUILD_STORAGE, p->stor_id );
+	return char_memitemdata_from_sql( handle, p, max, guild_id, TABLE_GUILD_STORAGE, p->stor_id );
 }
 
 void inter_storage_checkDB(void) {
@@ -163,14 +163,28 @@ bool mapif_load_guild_storage(int32 fd,uint32 account_id,int32 guild_id, char fl
 		Sql_ShowDebug(sql_handle);
 	else if( Sql_NumRows(sql_handle) > 0 )
 	{// guild exists
-		WFIFOHEAD(fd, sizeof(struct s_storage)+13);
-		WFIFOW(fd,0) = 0x3818;
-		WFIFOW(fd,2) = sizeof(struct s_storage)+13;
-		WFIFOL(fd,4) = account_id;
-		WFIFOL(fd,8) = guild_id;
-		WFIFOB(fd,12) = flag; //1 open storage, 0 don't open
-		guild_storage_fromsql(guild_id, (struct s_storage*)WFIFOP(fd,13));
-		WFIFOSET(fd, WFIFOW(fd,2));
+		std::shared_ptr<struct s_storage> stor = std::make_shared<struct s_storage>();
+		int32 max = inter_guild_storagemax(guild_id);
+
+		Sql_FreeResult(sql_handle);
+
+		char_save_run( [stor, guild_id, max]( Sql* handle ){
+			return guild_storage_fromsql(handle, guild_id, max, stor.get());
+		}, [stor, fd, account_id, guild_id, flag]( bool success ){
+			// The map-server could be gone
+			if( !session_isActive( fd ) || !session[fd]->flag.server ){
+				return;
+			}
+
+			WFIFOHEAD(fd, sizeof(struct s_storage)+13);
+			WFIFOW(fd,0) = 0x3818;
+			WFIFOW(fd,2) = sizeof(struct s_storage)+13;
+			WFIFOL(fd,4) = account_id;
+			WFIFOL(fd,8) = guild_id;
+			WFIFOB(fd,12) = flag; //1 open storage, 0 don't open
+			memcpy(WFIFOP(fd,13), stor.get(), sizeof(struct s_storage));
+			WFIFOSET(fd, WFIFOW(fd,2));
+		} );
 		return true;
 	}
 	// guild does not exist
@@ -459,35 +473,37 @@ void mapif_storage_saved(int32 fd, uint32 account_id, uint32 char_id, bool succe
 bool mapif_parse_StorageLoad(int32 fd) {
 	uint32 aid, cid;
 	int32 type;
-	uint8 stor_id, mode;
-	struct s_storage stor;
-	bool res = true;
+	uint8 mode;
+	std::shared_ptr<struct s_storage> stor = std::make_shared<struct s_storage>();
 
 	type = RFIFOB(fd,2);
 	aid = RFIFOL(fd,3);
 	cid = RFIFOL(fd,7);
-	stor_id = RFIFOB(fd,11);
-
-	memset(&stor, 0, sizeof(struct s_storage));
-	stor.stor_id = stor_id;
-
-	//ShowInfo("Loading storage for AID=%d.\n", aid);
-	switch (type) {
-		case TABLE_INVENTORY: res = inventory_fromsql(cid, &stor); break;
-		case TABLE_STORAGE:
-			res = storage_fromsql(aid, &stor);
-			break;
-		case TABLE_CART:      res = cart_fromsql(cid, &stor);      break;
-		default:
-			res = false;
-			break;
-	}
+	stor->stor_id = RFIFOB(fd,11);
 
 	mode = RFIFOB(fd, 12);
-	stor.state.put = (mode&STOR_MODE_PUT) ? 1 : 0;
-	stor.state.get = (mode&STOR_MODE_GET) ? 1 : 0;
+	stor->state.put = (mode&STOR_MODE_PUT) ? 1 : 0;
+	stor->state.get = (mode&STOR_MODE_GET) ? 1 : 0;
 
-	mapif_storage_data_loaded(fd, aid, type, &stor, res);
+	//ShowInfo("Loading storage for AID=%d.\n", aid);
+	char_save_run( [stor, type, aid, cid]( Sql* handle ){
+		switch (type) {
+			case TABLE_INVENTORY:
+				return inventory_fromsql(handle, cid, stor.get());
+			case TABLE_STORAGE:
+				return storage_fromsql(handle, aid, stor.get());
+			case TABLE_CART:
+				return cart_fromsql(handle, cid, stor.get());
+			default:
+				return false;
+		}
+	}, [stor, fd, type, aid]( bool success ){
+		// The map-server could be gone
+		if( session_isActive( fd ) && session[fd]->flag.server ){
+			mapif_storage_data_loaded(fd, aid, type, stor.get(), success);
+		}
+	} );
+
 	return true;
 }
 

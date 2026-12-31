@@ -857,9 +857,9 @@ int32 char_memitemdata_to_sql(Sql* handle, const struct item items[], int32 max,
 	return errors;
 }
 
-bool char_memitemdata_from_sql(struct s_storage* p, int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id) {
+bool char_memitemdata_from_sql(Sql* handle, struct s_storage* p, int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id) {
 	StringBuf buf;
-	SqlStmt stmt{ *sql_handle };
+	SqlStmt stmt{ *handle };
 	int32 i,j, offset = 0, max2;
 	struct item item, *storage;
 	const char *tablename, *selectoption, *printname;
