@@ -12359,21 +12359,19 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 			break;
 		case SC_GENSOU:
 			{
-				int32 hp = status_get_hp(bl), lv = 5;
-				int16 per = 100 / (status_get_max_hp(bl) / hp);
+				auto change = [val1](int64 current, int64 maximum, int32 step) -> int64 {
+					const int64 percent = current * 100 / std::max<int64>(1, maximum);
+					const int32 tier = 1 + (percent > 15) + (percent > 30) + (percent > 50) + (percent > 75);
+					const bool even = current % 2 == 0;
+					const int32 rate = val1 + step * (even ? 6 - tier : tier);
 
-				if( per <= 15 )
-					lv = 1;
-				else if( per <= 30 )
-					lv = 2;
-				else if( per <= 50 )
-					lv = 3;
-				else if( per <= 75 )
-					lv = 4;
-				if( hp % 2 == 0)
-					status_heal(bl, hp * (6-lv) * 4 / 100, status_get_sp(bl) * (6-lv) * 3 / 100, 1);
-				else
-					status_zap(bl, hp * (lv*4) / 100, status_get_sp(bl) * (lv*3) / 100);
+					return static_cast<int64>(rate / 100.0 * (even ? current : -current));
+				};
+
+				const int64 hp = change(status_get_hp(bl), status_get_max_hp(bl), 4);
+				const int64 sp = change(status_get_sp(bl), status_get_max_sp(bl), 3);
+
+				status_heal(bl, hp, sp, 1);
 			}
 			break;
 		case SC_ANGRIFFS_MODUS:
