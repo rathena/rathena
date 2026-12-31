@@ -1255,8 +1255,8 @@ bool hom_create_request(map_session_data *sd, int32 class_)
 	safestrncpy(homun.name, homun_db->name, NAME_LENGTH-1);
 	homun.class_ = class_;
 	homun.level = 1;
-	homun.hunger = 32; //32%
-	homun.intimacy = 2100; //21/1000
+	homun.hunger = 50; //50%
+	homun.intimacy = 2000; //20/1000
 	homun.char_id = sd->status.char_id;
 
 	homun.hp = 10;
