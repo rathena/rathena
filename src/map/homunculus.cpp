@@ -512,8 +512,9 @@ int32 hom_levelup(homun_data *hd)
 	s_homunculus &hom = hd->homunculus;
 
 	hom.level++;
-	if (!(hom.level % 3))
-		hom.skillpts++;	//1 skillpoint each 3 base level
+	// 1 skill point every 3 levels, or every 2 levels from level 100
+	if (hom.level < 100 ? hom.level % 3 == 0 : hom.level % 2 == 1)
+		hom.skillpts++;
 
 	hom.exp -= hd->exp_next;
 	hd->exp_next = homun_exp_db.get_nextexp(hom.level);
