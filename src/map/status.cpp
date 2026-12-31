@@ -7811,7 +7811,7 @@ static defType status_calc_def(block_list *bl, status_change *sc, int32 def)
 		def -= def * (sc->getSCE(SC_FLING)->val2)/100;
 	if( sc->getSCE(SC_FREEZING) )
 		def -= def * (bl->type == BL_PC ? 30 : 10) / 100;
-	if( sc->getSCE(SC_MARSHOFABYSS) )
+	if( sc->hasSCE(SC_MARSHOFABYSS) )
 		def -= def * sc->getSCE(SC_MARSHOFABYSS)->val4 / 100;
 	if( sc->getSCE(SC_ANALYZE) )
 		def -= def * (14 * sc->getSCE(SC_ANALYZE)->val1) / 100;
