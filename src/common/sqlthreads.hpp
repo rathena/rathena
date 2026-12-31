@@ -83,7 +83,8 @@ public:
 	void wait( uint32 key );
 
 	/// Calls the done functions of finished jobs of all SqlThreads
-	static void call_done();
+	/// @return true if there was at least one
+	static bool call_done();
 	/// Number of done functions that are still expected
 	static size_t done_expected();
 

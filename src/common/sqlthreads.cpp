@@ -186,9 +186,9 @@ void SqlThreads::wait( uint32 key ){
 	}
 }
 
-void SqlThreads::call_done(){
+bool SqlThreads::call_done(){
 	if( done_count == 0 ){
-		return;
+		return false;
 	}
 
 	std::vector<done_func> list;
@@ -203,6 +203,8 @@ void SqlThreads::call_done(){
 		done_count--;
 		done();
 	}
+
+	return !list.empty();
 }
 
 size_t SqlThreads::done_expected(){
