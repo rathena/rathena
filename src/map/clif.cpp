@@ -22501,9 +22501,8 @@ int32 clif_ping_timer_sub( map_session_data *sd, va_list ap ){
 		return 0;
 	}
 
-	t_tick tick = va_arg( ap, t_tick );
-
-	if( session[fd]->wdata_tick + battle_config.ping_time < tick ){
+	// Both are in seconds
+	if( DIFF_TICK( last_tick, session[fd]->wdata_tick ) > battle_config.ping_time ){
 		clif_ping( sd );
 	}
 
@@ -22511,7 +22510,7 @@ int32 clif_ping_timer_sub( map_session_data *sd, va_list ap ){
 }
 
 TIMER_FUNC( clif_ping_timer ){
-	map_foreachpc( clif_ping_timer_sub, gettick() );
+	map_foreachpc( clif_ping_timer_sub );
 
 	return 0;
 }

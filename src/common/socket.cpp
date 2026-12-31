@@ -235,6 +235,16 @@ char* sErr(int32 code)
 
 int32 fd_max;
 time_t last_tick;
+
+/// Current time in seconds for last_tick.
+/// Starts with the time of the system, but does not jump when somebody changes the clock.
+static time_t socket_clock(){
+	static const time_t start_time = time( nullptr );
+	static const t_tick start_tick = gettick_nocache();
+
+	return start_time + static_cast<time_t>( ( gettick_nocache() - start_tick ) / 1000 );
+}
+
 time_t stall_time = 60;
 
 uint32 addr_[16];   // ip addresses of local host (host byte order)
@@ -949,7 +959,7 @@ int32 do_sockets(t_tick next)
 	}
 #endif
 
-	last_tick = time(nullptr);
+	last_tick = socket_clock();
 
 #if defined(WIN32)
 	// on windows, enumerating all members of the fd_set is way faster if we access the internals
@@ -1691,7 +1701,7 @@ void socket_init(void)
 	socket_config_read(SOCKET_CONF_FILENAME);
 
 	// initialise last send-receive tick
-	last_tick = time(nullptr);
+	last_tick = socket_clock();
 
 	// session[0] is now currently used for disconnected sessions of the map server, and as such,
 	// should hold enough buffer (it is a vacuum so to speak) as it is never flushed. [Skotlex]
