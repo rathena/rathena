@@ -8353,11 +8353,11 @@ static int16 status_calc_aspd(block_list *bl, status_change *sc, bool fixed)
 
 		if (sd) {
 			// These also reduce the delay after attack by 10%, on top of the fixed bonus
-			if (sc->getSCE(SC_TWOHANDQUICKEN))
+			if (sc->hasSCE(SC_TWOHANDQUICKEN))
 				bonus += 10;
-			if (sc->getSCE(SC_ADRENALINE))
+			if (sc->hasSCE(SC_ADRENALINE))
 				bonus += 10;
-			if (sc->getSCE(SC_SPEARQUICKEN))
+			if (sc->hasSCE(SC_SPEARQUICKEN))
 				bonus += 10;
 
 			if ((skill_lv = pc_checkskill(sd, BA_MUSICALLESSON)) > 0)
