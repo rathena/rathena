@@ -4465,17 +4465,17 @@ int32 skill_castend_nodamage_id (block_list *src, block_list *bl, uint16 skill_i
 	case GD_RESTORE:
 	case GD_EMERGENCY_MOVE:
 		if(flag&1) {
-			if (status_get_guild_id(src) == status_get_guild_id(bl)) {				
-				if( skill_id == GD_RESTORE )
-					clif_skill_nodamage(src,*bl,AL_HEAL,status_percent_heal(bl,90,90));
-				else
-					sc_start(src,bl,type,100,skill_lv,skill_get_time(skill_id, skill_lv));
-			}
+			// The guild was already checked in skill_area_sub
+			if( skill_id == GD_RESTORE )
+				clif_skill_nodamage(src,*bl,AL_HEAL,status_percent_heal(bl,90,90));
+			else
+				sc_start(src,bl,type,100,skill_lv,skill_get_time(skill_id, skill_lv));
 		} else if (status_get_guild_id(src)) {
 			clif_skill_nodamage(src,*bl,skill_id,skill_lv);
+			// Allied guilds are affected as well. BCT_GUILD contains BCT_SAMEGUILD, which leaves them out
 			map_foreachinallrange(skill_area_sub, src,
 				skill_get_splash(skill_id, skill_lv), BL_PC,
-				src,skill_id,skill_lv,tick, flag|BCT_GUILD|1,
+				src,skill_id,skill_lv,tick, flag|BCT_GUILDALLY|1,
 				skill_castend_nodamage_id);
 			if (sd)
 #ifdef RENEWAL
