@@ -667,6 +667,12 @@ enum e_clif_messages : uint16 {
 	// Currently there is no attendance check event.
 	MSI_CHECK_ATTENDANCE_NOT_EVENT = 3474,
 
+	// Guild experience reaches max, You can no longer accumulate Guild EXP
+	MSI_CAN_NOT_OFFER_EXP_TO_GUILD_MAX_LV = 3475,
+
+	// Character experience reaches max, You can no longer accumulate Guild EXP
+	MSI_CAN_NOT_OFFER_EXP_TO_GUILD_MAX_EXP = 3476,
+
 	// The total amount of items to sell exceeds the amount of Zeny you can have. \nPlease modify the quantity and price.
 	MSI_MERCHANTSHOP_TOTA_LOVER_ZENY_ERR = 3826,
 
