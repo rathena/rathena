@@ -11180,15 +11180,16 @@ int32 skill_detonator(block_list *bl, va_list ap)
 }
 
 /**
- * Calculate Royal Guard's Banding bonus
- * @param sd: Player data
- * @return Number of Royal Guard
+ * Counts the party members in range of Banding
+ * @param sd: Player data, can be nullptr
+ * @return Number of party members, including the caster (0 without a player or party)
  */
 int32 skill_banding_count(map_session_data *sd)
 {
- 	nullpo_ret(sd);
+	if( sd == nullptr )
+		return 0;
 
- 	return cap_value(party_foreachsamemap(party_sub_count, sd, skill_get_splash(LG_BANDING, 1)), 0, MAX_PARTY);
+	return cap_value(party_foreachsamemap(party_sub_count, sd, skill_get_splash(LG_BANDING, 1)), 0, MAX_PARTY);
 }
 
 /*==========================================
