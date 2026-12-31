@@ -73,6 +73,10 @@ public:
 	/// Adds a job that can share a transaction with other jobs. If one of them fails, all of them are rolled back and each runs again
 	/// alone, so a job has to be able to run twice. It can not start or end a transaction.
 	void save( uint32 key, save_func job, saved_func done );
+	/// Like save, but the job starts after everything that was added before to any of the threads is finished, and everything that is
+	/// added later starts after this job.
+	/// It is needed for data that belongs to several keys.
+	void save_after_all( uint32 key, save_func job, saved_func done );
 	/// Waits until all jobs that were added so far are finished. Their done functions are not called by this.
 	void wait();
 	/// Waits until all jobs with this key that were added so far are finished.
@@ -90,6 +94,8 @@ private:
 		// Only for jobs that were added with save
 		save_func save;
 		saved_func saved;
+		// Number of jobs that have to be finished in each of the threads before, only used by save_after_all
+		std::vector<uint64> after;
 		ThreadMetric::clock::time_point added;
 	};
 	struct Worker{
@@ -107,6 +113,7 @@ private:
 	void work( Worker& worker );
 	void add( uint32 key, Job job );
 	void run_job( Worker& worker, Job& job );
+	void wait_for_others( const Worker& worker, const std::vector<uint64>& after );
 	void run_saves( Worker& worker, std::vector<Job>& jobs );
 	bool run_transaction( Sql* handle, std::vector<Job>& jobs, size_t first, size_t count );
 	void wait_worker( Worker& worker );

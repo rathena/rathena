@@ -239,6 +239,15 @@ void char_save_run( uint32 account_id, SqlThreads::save_func save, SqlThreads::s
 	save_threads->save( account_id, std::move( save ), std::move( done ) );
 }
 
+void char_save_run_after_all( uint32 account_id, SqlThreads::save_func save, SqlThreads::saved_func done ){
+	if( save_threads == nullptr ){
+		char_save_run( account_id, std::move( save ), std::move( done ) );
+		return;
+	}
+
+	save_threads->save_after_all( account_id, std::move( save ), std::move( done ) );
+}
+
 void char_save_query( uint32 account_id, std::string query ){
 	char_save_run( account_id, [query = std::move( query )]( Sql* handle ){
 		if( SQL_ERROR == Sql_QueryStr( handle, query.c_str() ) ){

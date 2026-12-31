@@ -117,6 +117,34 @@ void SqlThreads::save( uint32 key, save_func job, saved_func done ){
 	this->add( key, std::move( entry ) );
 }
 
+void SqlThreads::save_after_all( uint32 key, save_func job, saved_func done ){
+	Job entry = {};
+
+	entry.save = std::move( job );
+	entry.saved = std::move( done );
+
+	for( std::unique_ptr<Worker>& worker : this->workers ){
+		std::lock_guard<std::mutex> lock( worker->mutex );
+
+		entry.after.push_back( worker->jobs_added );
+	}
+
+	this->add( key, std::move( entry ) );
+
+	// The other threads wait for the job before they continue
+	size_t target = key % this->workers.size();
+
+	for( size_t i = 0; i < this->workers.size(); i++ ){
+		if( i != target ){
+			Job barrier = {};
+
+			barrier.after.resize( this->workers.size(), 0 );
+			barrier.after[target] = this->workers[target]->jobs_added;
+			this->add( static_cast<uint32>( i ), std::move( barrier ) );
+		}
+	}
+}
+
 void SqlThreads::query( uint32 key, std::string query ){
 	this->run( key, [query = std::move( query )]( Sql* handle ){
 		if( SQL_ERROR == Sql_QueryStr( handle, query.c_str() ) ){
@@ -182,6 +210,11 @@ size_t SqlThreads::done_expected(){
 }
 
 void SqlThreads::run_job( Worker& worker, Job& job ){
+	// It was only there to wait for another thread
+	if( job.job == nullptr ){
+		return;
+	}
+
 	ThreadMetric::clock::time_point started = ThreadMetric::clock::now();
 
 	job.job( worker.handle );
@@ -193,6 +226,22 @@ void SqlThreads::run_job( Worker& worker, Job& job ){
 		std::lock_guard<std::mutex> done_lock( done_mutex );
 
 		done_list.push_back( std::move( job.done ) );
+	}
+}
+
+/// Waits until the other threads have finished their jobs. Two threads can not wait for each other, because each only waits for
+/// jobs that were added earlier.
+void SqlThreads::wait_for_others( const Worker& worker, const std::vector<uint64>& after ){
+	for( size_t i = 0; i < after.size(); i++ ){
+		Worker& other = *this->workers[i];
+
+		if( &other == &worker ){
+			continue;
+		}
+
+		std::unique_lock<std::mutex> lock( other.mutex );
+
+		other.finished.wait( lock, [&other, target = after[i]](){ return other.jobs_finished >= target; } );
 	}
 }
 
@@ -299,9 +348,12 @@ void SqlThreads::work( Worker& worker ){
 		do{
 			jobs.push_back( std::move( worker.jobs.front() ) );
 			worker.jobs.pop_front();
-		}while( jobs.back().save != nullptr && jobs.size() < this->transaction_jobs && !worker.jobs.empty() && worker.jobs.front().save != nullptr );
+		}while( jobs.back().save != nullptr && jobs.size() < this->transaction_jobs && !worker.jobs.empty() && worker.jobs.front().save != nullptr && worker.jobs.front().after.empty() );
 
 		lock.unlock();
+
+		// Outside of a transaction, the others could need a row that it has locked
+		this->wait_for_others( worker, jobs.front().after );
 
 		if( jobs.front().save != nullptr ){
 			this->run_saves( worker, jobs );

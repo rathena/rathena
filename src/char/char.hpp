@@ -318,6 +318,8 @@ void char_save_final();
 ///	It runs again if the transaction failed.
 /// @param done: Runs in the main thread afterwards.
 void char_save_run( uint32 account_id, SqlThreads::save_func save, SqlThreads::saved_func done = nullptr );
+/// Like char_save_run, but it runs after everything that was added before for any account. It is needed to change data of several accounts.
+void char_save_run_after_all( uint32 account_id, SqlThreads::save_func save, SqlThreads::saved_func done = nullptr );
 /// Like char_save_run for a query without a result
 void char_save_query( uint32 account_id, std::string query );
 /// Waits until everything that was added so far is saved
