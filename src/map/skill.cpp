@@ -2831,7 +2831,7 @@ int64 skill_attack (int32 attack_type, block_list* src, block_list *dsrc, block_
 					dmg.flag = BF_WEAPON|BF_NORMAL|BF_SHORT;
 				dmg.damage = battle_attr_fix(bl, bl, dmg.damage, s_ele, status_get_element(bl), status_get_element_level(bl));
 
-				if( tsc && tsc->getSCE(SC_ENERGYCOAT) )
+				if( tsc != nullptr && tsc->hasSCE(SC_ENERGYCOAT) )
 					dmg.damage = battle_calc_energycoat_damage(*bl, dmg.damage);
 
 				int64 reduce = 0;
