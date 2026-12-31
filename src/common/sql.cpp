@@ -22,6 +22,7 @@ void ra_mysql_error_handler(uint32 ecode);
 
 int32 mysql_reconnect_type;
 uint32 mysql_reconnect_count;
+int32 sql_threads = 2;
 
 /// Sql handle
 struct Sql
@@ -76,9 +77,10 @@ static int32 Sql_P_Keepalive(Sql* self);
  * @param host : hostname
  * @param port : port
  * @param db : schema name
+ * @param keepalive : if a timer should check the connection regularly
  * @return 
  */
-int32 Sql_Connect(Sql* self, const char* user, const char* passwd, const char* host, uint16 port, const char* db)
+int32 Sql_Connect(Sql* self, const char* user, const char* passwd, const char* host, uint16 port, const char* db, bool keepalive)
 {
 	if( self == nullptr )
 		return SQL_ERROR;
@@ -97,6 +99,10 @@ int32 Sql_Connect(Sql* self, const char* user, const char* passwd, const char* h
 	{
 		ShowSQL("%s\n", mysql_error(&self->handle));
 		return SQL_ERROR;
+	}
+
+	if( !keepalive ){
+		return SQL_SUCCESS;
 	}
 
 	self->keepalive = Sql_P_Keepalive(self);
@@ -1006,12 +1012,22 @@ void Sql_inter_server_read(const char* cfgName, bool first) {
 			mysql_reconnect_count = atoi(w2);
 			if( mysql_reconnect_count < 1 )
 				mysql_reconnect_count = 1;
+		} else if(!strcmpi(w1,"sql_threads")) {
+			sql_threads = atoi(w2);
+			if( sql_threads < 0 || sql_threads > 32 ){
+				ShowError( "%s::sql_threads is set to %d which is not valid, defaulting to 2...\n", cfgName, sql_threads );
+				sql_threads = 2;
+			}
 		} else if(!strcmpi(w1,"import"))
 			Sql_inter_server_read(w2,false);
 	}
 	fclose(fp);
 
 	return;
+}
+
+void Sql_ThreadEnd(){
+	mysql_thread_end();
 }
 
 void Sql_Init(void) {

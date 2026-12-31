@@ -78,7 +78,9 @@ uint32 Sql_GetError( Sql* self );
 /// Establishes a connection.
 ///
 /// @return SQL_SUCCESS or SQL_ERROR
-int32 Sql_Connect(Sql* self, const char* user, const char* passwd, const char* host, uint16 port, const char* db);
+///
+/// @param keepalive: Checks the connection regularly with a timer. Has to be false if the handle is used by another thread.
+int32 Sql_Connect(Sql* self, const char* user, const char* passwd, const char* host, uint16 port, const char* db, bool keepalive = true);
 
 
 
@@ -338,6 +340,12 @@ public:
 // TODO: we have to keep this until C++20 and std::source_location is available [Lemongrass]
 #define SqlStmt_ShowDebug(self) (self).ShowDebug_( __FILE__, __LINE__ )
 #endif
+
+/// Number of threads for the queries that do not have to be finished before the server continues, 0 = no threads
+extern int32 sql_threads;
+
+/// Has to be called at the end of a thread that used the database.
+void Sql_ThreadEnd();
 
 void Sql_Init(void);
 

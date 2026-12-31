@@ -12,6 +12,7 @@
 #include "database.hpp"
 #include "ers.hpp"
 #include "socket.hpp"
+#include "sqlthreads.hpp"
 #include "threads.hpp"
 #include "timer.hpp"
 #include "sql.hpp"
@@ -441,6 +442,12 @@ int32 Core::start( int32 argc, char **argv ){
 			while( this->get_status() == e_core_status::RUNNING ){
 				t_tick start = gettick_nocache();
 				t_tick next = do_timer( start );
+
+				// Do not sleep while the main thread waits for the result of a database thread
+				SqlThreads::call_done();
+				if( SqlThreads::done_expected() > 0 && next > 1 ){
+					next = 1;
+				}
 
 				// The web-server waits for data in threads of its own
 				if( loop_metric_interval > 0 && this->m_type != e_core_type::WEB ){

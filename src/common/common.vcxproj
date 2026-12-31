@@ -40,6 +40,7 @@
     <ClInclude Include="showmsg.hpp" />
     <ClInclude Include="socket.hpp" />
     <ClInclude Include="sql.hpp" />
+    <ClInclude Include="sqlthreads.hpp" />
     <ClInclude Include="strlib.hpp" />
     <ClInclude Include="threads.hpp" />
     <ClInclude Include="timer.hpp" />
@@ -66,6 +67,7 @@
     <ClCompile Include="showmsg.cpp" />
     <ClCompile Include="socket.cpp" />
     <ClCompile Include="sql.cpp" />
+    <ClCompile Include="sqlthreads.cpp" />
     <ClCompile Include="strlib.cpp" />
     <ClCompile Include="threads.cpp" />
     <ClCompile Include="timer.cpp" />
