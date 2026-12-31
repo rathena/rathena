@@ -623,7 +623,6 @@ ac_includes_default="\
 
 ac_subst_vars='LTLIBOBJS
 LIBOBJS
-CXXFLAG_CLEARS
 CFLAGS_AR
 DLLEXT
 PCRE_CFLAGS
@@ -708,6 +707,7 @@ enable_warn
 enable_buildbot
 enable_rdtsc
 enable_profiler
+enable_native
 enable_64bit
 enable_lto
 with_maxconn
@@ -1373,6 +1373,9 @@ Optional Features:
                           cpufreq is preconfigured, see your distribution's
                           manual how to disable it)
   --enable-profiler=ARG   Profilers: no, gprof (disabled by default)
+  --enable-native         build for the CPU of this machine (-march=native),
+                          the servers will not run on an older CPU (disabled
+                          by default)
   --disable-64bit         Enforce 32bit output on x86_64 systems.
   --enable-lto            Enables or Disables Linktime Code Optimization (LTO
                           is enabled by default)
@@ -3442,6 +3445,26 @@ fi
 
 
 #
+# Code for the CPU of this machine
+#
+# Check whether --enable-native was given.
+if test "${enable_native+set}" = set; then :
+  enableval=$enable_native;
+		enable_native="$enableval"
+		case $enableval in
+			"no");;
+			"yes");;
+			*) as_fn_error $? "invalid argument --enable-native=$enableval... stopping" "$LINENO" 5;;
+		esac
+
+else
+  enable_native="no"
+
+fi
+
+
+
+#
 # 64bit
 #
 # Check whether --enable-64bit was given.
@@ -4536,11 +4559,10 @@ ac_link='$CXX -o conftest$ac_exeext $CXXFLAGS $CPPFLAGS $LDFLAGS conftest.$ac_ex
 ac_compiler_gnu=$ac_cv_cxx_compiler_gnu
 
 
-CFLAGS="$CFLAGS -pipe -ffast-math -Wall"
+CFLAGS="$CFLAGS -pipe -Wall"
 CPPFLAGS="$CPPFLAGS -I../common"
 CXXFLAGS="$CXXFLAGS -std=c++17"
 #CXXFLAGS="$CXXFLAGS -std=gnu++17"
-CXXFLAG_CLEARS="-std=c++17"
 
  { $as_echo "$as_me:${as_lineno-$LINENO}: checking whether byte ordering is bigendian" >&5
 $as_echo_n "checking whether byte ordering is bigendian... " >&6; }
@@ -4888,47 +4910,6 @@ rm -f core *.core core.conftest.* gmon.out bb.out conftest$ac_exeext \
   conftest.$ac_objext conftest.beam conftest.$ac_ext
 fi
 
-
-
-#
-# Check if CC supports __thread attribute (Thread Local Storage)
-# (Usually our OSX friends 're lacking support of it in older llvm versions ..)
-#
-{ $as_echo "$as_me:${as_lineno-$LINENO}: checking whether $CC supports __thread specifier (TLS)" >&5
-$as_echo_n "checking whether $CC supports __thread specifier (TLS)... " >&6; }
-if test "$cross_compiling" = yes; then :
-  { { $as_echo "$as_me:${as_lineno-$LINENO}: error: in \`$ac_pwd':" >&5
-$as_echo "$as_me: error: in \`$ac_pwd':" >&2;}
-as_fn_error $? "cannot run test program while cross compiling
-See \`config.log' for more details" "$LINENO" 5; }
-else
-  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
-/* end confdefs.h.  */
-
-		__thread int g_Test = -1;
-
-		int main(int argc, char **argv){
-			g_Test = 0;
-			return g_Test;
-		}
-
-_ACEOF
-if ac_fn_cxx_try_run "$LINENO"; then :
-
-		{ $as_echo "$as_me:${as_lineno-$LINENO}: result: yes" >&5
-$as_echo "yes" >&6; }
-		CPPFLAGS="$CPPFLAGS -DHAS_TLS"
-
-else
-
-		{ $as_echo "$as_me:${as_lineno-$LINENO}: result: no" >&5
-$as_echo "no" >&6; }
-
-
-fi
-rm -f core *.core core.conftest.* gmon.out bb.out conftest$ac_exeext \
-  conftest.$ac_objext conftest.beam conftest.$ac_ext
-fi
 
 
 #
@@ -6130,7 +6111,7 @@ esac
 #
 # zlib library (required)
 #
-if test -n "${ZLIB_HOME}" ; then
+if test -n "${ZLIB_HOME}" -a "${ZLIB_HOME}" != "/usr" ; then
 	LDFLAGS="$LDFLAGS -L${ZLIB_HOME}/lib"
 	CPPFLAGS="$CPPFLAGS -I${ZLIB_HOME}/include"
 fi
@@ -7117,11 +7098,28 @@ else
 $as_echo "no" >&6; }
 fi
 
-CXXFLAG_CLEARS="-std=c++17 $CPPFLAGS"
 CFLAGS="$OPT_LTO $CFLAGS"
 CFLAGS_AR="$OPT_LTO_AR $CFLAGS"
 
 
+#
+# Linux x86_64
+#
+{ $as_echo "$as_me:${as_lineno-$LINENO}: checking for Linux x86_64" >&5
+$as_echo_n "checking for Linux x86_64... " >&6; }
+if test "`uname -s`" = "Linux" -a "`uname -m`" = "x86_64" -a "$enable_64bit" != "no" ; then
+	{ $as_echo "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+$as_echo "yes" >&6; }
+	X64_FLAGS="-fno-omit-frame-pointer -fstack-protector-strong"
+	if test "$enable_native" = "yes" ; then
+		X64_FLAGS="$X64_FLAGS -march=native"
+	fi
+	CFLAGS_AR="$CFLAGS_AR $X64_FLAGS"
+	CXXFLAGS="$CXXFLAGS $X64_FLAGS"
+else
+	{ $as_echo "$as_me:${as_lineno-$LINENO}: result: no" >&5
+$as_echo "no" >&6; }
+fi
 
 { $as_echo "$as_me:${as_lineno-$LINENO}: Configure finish" >&5
 $as_echo "$as_me: Configure finish" >&6;}
@@ -7131,6 +7129,8 @@ $as_echo "$as_me: CPPFLAGS= $CPPFLAGS" >&6;}
 $as_echo "$as_me: CFLAGS= $CFLAGS" >&6;}
 { $as_echo "$as_me:${as_lineno-$LINENO}: CFLAGS_AR= $CFLAGS_AR" >&5
 $as_echo "$as_me: CFLAGS_AR= $CFLAGS_AR" >&6;}
+{ $as_echo "$as_me:${as_lineno-$LINENO}: CXXFLAGS= $CXXFLAGS" >&5
+$as_echo "$as_me: CXXFLAGS= $CXXFLAGS" >&6;}
 { $as_echo "$as_me:${as_lineno-$LINENO}: LDFLAGS= $LDFLAGS" >&5
 $as_echo "$as_me: LDFLAGS= $LDFLAGS" >&6;}
 #AC_MSG_NOTICE([PROD_WARN= $PROD_WARN])
