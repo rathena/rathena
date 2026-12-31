@@ -1159,13 +1159,37 @@ int32 mapif_wis_reply( int32 mapserver_fd, char* target, uint8 flag ){
 	return chmapif_send(mapserver_fd, buf, 27);
 }
 
+/// The target of a whisper was searched
+static void mapif_wis_target_found( std::shared_ptr<struct WisData> wd, const std::string& name ){
+	static int32 wisid = 0;
+
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( wd->fd ) ){
+		return;
+	}
+
+	// search if character exists before to ask all map-servers
+	// if source is destination, don't ask other servers.
+	if( name.empty() || strncmp( wd->src, name.c_str(), NAME_LENGTH ) == 0 ){
+		mapif_wis_reply( wd->fd, wd->src, 1 );
+		return;
+	}
+
+	// Character exists. So, ask all map-servers
+	// Whether the failure of previous wisp/page transmission (timeout)
+	check_ttl_wisdata();
+
+	wd->id = ++wisid;
+	wd->tick = gettick();
+
+	wis_db[wd->id] = wd;
+
+	mapif_wis_message( wd );
+}
+
 // Wisp/page request to send
 int32 mapif_parse_WisRequest(int32 fd)
 {
-	char name[NAME_LENGTH];
-	char esc_name[NAME_LENGTH*2+1];// escaped name
-	char* data;
-	size_t len;
 	int32 headersize = 8+2*NAME_LENGTH;
 
 
@@ -1179,53 +1203,43 @@ int32 mapif_parse_WisRequest(int32 fd)
 		return 0;
 	}
 
-	safestrncpy(name, RFIFOCP(fd,8+NAME_LENGTH), NAME_LENGTH); //Received name may be too large and not contain \0! [Skotlex]
+	std::shared_ptr<struct WisData> wd = std::make_shared<struct WisData>();
 
-	Sql_EscapeStringLen(sql_handle, esc_name, name, strnlen(name, NAME_LENGTH));
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `name` FROM `%s` WHERE `name`='%s'", schema_config.char_db, esc_name) )
-		Sql_ShowDebug(sql_handle);
+	wd->fd = fd;
+	wd->len= RFIFOW(fd,2)-headersize;
+	wd->gmlvl = RFIFOL(fd,4);
+	safestrncpy(wd->src, RFIFOCP(fd,8), NAME_LENGTH);
+	safestrncpy(wd->dst, RFIFOCP(fd,8+NAME_LENGTH), NAME_LENGTH); //Received name may be too large and not contain \0! [Skotlex]
+	safestrncpy(wd->msg, RFIFOCP(fd,8+2*NAME_LENGTH), wd->len);
 
-	// search if character exists before to ask all map-servers
-	if( SQL_SUCCESS != Sql_NextRow(sql_handle) )
-	{
-		mapif_wis_reply(fd, RFIFOCP(fd, 8), 1);
-	}
-	else
-	{// Character exists. So, ask all map-servers
-		// to be sure of the correct name, rewrite it
-		Sql_GetData(sql_handle, 0, &data, &len);
-		memset(name, 0, NAME_LENGTH);
-		memcpy(name, data, zmin(len, NAME_LENGTH));
-		// if source is destination, don't ask other servers.
-		if( strncmp(RFIFOCP(fd,8), name, NAME_LENGTH) == 0 )
-		{
-			mapif_wis_reply(fd, RFIFOCP(fd, 8), 1);
+	std::string target = wd->dst;
+	std::shared_ptr<std::string> name = std::make_shared<std::string>();
+
+	// All whispers use the same key, so they keep their order
+	char_save_run( 0, [target, name]( Sql* handle ){
+		char esc_name[NAME_LENGTH*2+1];// escaped name
+		char* data;
+
+		name->clear();
+
+		Sql_EscapeStringLen(handle, esc_name, target.c_str(), target.length());
+		if( SQL_ERROR == Sql_Query(handle, "SELECT `name` FROM `%s` WHERE `name`='%s'", schema_config.char_db, esc_name) ){
+			Sql_ShowDebug(handle);
+			return false;
 		}
-		else
-		{
-			static int32 wisid = 0;
 
-			// Whether the failure of previous wisp/page transmission (timeout)
-			check_ttl_wisdata();
-
-			std::shared_ptr<struct WisData> wd = std::make_shared<struct WisData>();
-
-			wd->id = ++wisid;
-			wd->fd = fd;
-			wd->len= RFIFOW(fd,2)-headersize;
-			wd->gmlvl = RFIFOL(fd,4);
-			safestrncpy(wd->src, RFIFOCP(fd,8), NAME_LENGTH);
-			safestrncpy(wd->dst, RFIFOCP(fd,8+NAME_LENGTH), NAME_LENGTH);
-			safestrncpy(wd->msg, RFIFOCP(fd,8+2*NAME_LENGTH), wd->len);
-			wd->tick = gettick();
-
-			wis_db[wd->id] = wd;
-
-			mapif_wis_message( wd );
+		if( SQL_SUCCESS == Sql_NextRow(handle) ){
+			Sql_GetData(handle, 0, &data, nullptr);
+			*name = data;
 		}
-	}
 
-	Sql_FreeResult(sql_handle);
+		Sql_FreeResult(handle);
+
+		return true;
+	}, [wd, name]( bool success ){
+		mapif_wis_target_found( wd, success ? *name : "" );
+	} );
+
 	return 0;
 }
 
