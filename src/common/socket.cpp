@@ -892,6 +892,29 @@ int32 WFIFOSET(int32 fd, size_t len)
 	return 0;
 }
 
+int32 loop_metric_interval = 0;
+int32 loop_metric_slow = 100;
+t_tick socket_wait_time = 0;
+
+/// Counts the open connections and the data that waits to be sent.
+struct s_socket_metric socket_metric( void ){
+	struct s_socket_metric metric = {};
+
+	for( int32 i = 1; i < fd_max; i++ ){
+		if( session[i] == nullptr ){
+			continue;
+		}
+
+		metric.sessions++;
+		metric.queued += session[i]->wdata_size;
+		if( session[i]->wdata_size > metric.queued_max ){
+			metric.queued_max = session[i]->wdata_size;
+		}
+	}
+
+	return metric;
+}
+
 int32 do_sockets(t_tick next)
 {
 #ifndef SOCKET_EPOLL
@@ -914,6 +937,10 @@ int32 do_sockets(t_tick next)
 			session[i]->func_send(i);
 	}
 #endif
+
+	t_tick wait_start = loop_metric_interval > 0 ? gettick_nocache() : 0;
+
+	socket_wait_time = 0;
 
 #ifndef SOCKET_EPOLL
 	// Select based Event Dispatcher
@@ -948,6 +975,10 @@ int32 do_sockets(t_tick next)
 		return 0; // interrupted by a signal, just loop and try again
 	}
 #endif
+
+	if( loop_metric_interval > 0 ){
+		socket_wait_time = gettick_nocache() - wait_start;
+	}
 
 	last_tick = time(nullptr);
 
@@ -1419,6 +1450,10 @@ int32 socket_config_read(const char* cfgName)
 			ddos_count = atoi(w2);
 		else if (!strcmpi(w1,"ddos_autoreset"))
 			ddos_autoreset = atoi(w2);
+		else if( !strcmpi( w1, "loop_metric_interval" ) )
+			loop_metric_interval = max( atoi( w2 ), 0 );
+		else if( !strcmpi( w1, "loop_metric_slow" ) )
+			loop_metric_slow = max( atoi( w2 ), 0 );
 		else if (!strcmpi(w1,"debug"))
 			access_debug = config_switch(w2);
 		else if (!strcmpi(w1, "dnsbl_enabled"))
