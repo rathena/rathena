@@ -17,7 +17,6 @@ bool mercenary_owner_tosql(Sql* handle, uint32 char_id, const struct mmo_charsta
 /// Can run in a thread
 bool mercenary_owner_delete( Sql* handle, uint32 char_id );
 
-bool mapif_mercenary_delete(int32 merc_id);
 
 
 #endif /* INT_MERCENARY_HPP */

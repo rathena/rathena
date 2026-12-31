@@ -5,6 +5,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 
 #include <common/mmo.hpp>
 #include <common/showmsg.hpp>
@@ -14,6 +15,7 @@
 #include <common/utils.hpp>
 
 #include "char.hpp"
+#include "char_mapif.hpp"
 #include "inter.hpp"
 
 int32 inter_homunculus_sql_init(void)
@@ -27,6 +29,10 @@ void inter_homunculus_sql_final(void)
 
 void mapif_homunculus_created(int32 fd, uint32 account_id, struct s_homunculus *sh, unsigned char flag)
 {
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return;
+
 	WFIFOHEAD(fd, sizeof(struct s_homunculus)+9);
 	WFIFOW(fd,0) = 0x3890;
 	WFIFOW(fd,2) = sizeof(struct s_homunculus)+9;
@@ -38,6 +44,10 @@ void mapif_homunculus_created(int32 fd, uint32 account_id, struct s_homunculus *
 
 void mapif_homunculus_deleted(int32 fd, int32 flag)
 {
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return;
+
 	WFIFOHEAD(fd, 3);
 	WFIFOW(fd, 0) = 0x3893;
 	WFIFOB(fd,2) = flag; //Flag 1 = success
@@ -46,6 +56,10 @@ void mapif_homunculus_deleted(int32 fd, int32 flag)
 
 void mapif_homunculus_loaded(int32 fd, uint32 account_id, struct s_homunculus *hd)
 {
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return;
+
 	WFIFOHEAD(fd, sizeof(struct s_homunculus)+9);
 	WFIFOW(fd,0) = 0x3891;
 	WFIFOW(fd,2) = sizeof(struct s_homunculus)+9;
@@ -65,6 +79,10 @@ void mapif_homunculus_loaded(int32 fd, uint32 account_id, struct s_homunculus *h
 
 void mapif_homunculus_saved(int32 fd, uint32 account_id, bool flag)
 {
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return;
+
 	WFIFOHEAD(fd, 7);
 	WFIFOW(fd,0) = 0x3892;
 	WFIFOL(fd,2) = account_id;
@@ -74,6 +92,10 @@ void mapif_homunculus_saved(int32 fd, uint32 account_id, bool flag)
 
 void mapif_homunculus_renamed(int32 fd, uint32 account_id, uint32 char_id, unsigned char flag, char* name)
 {
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return;
+
 	WFIFOHEAD(fd, NAME_LENGTH+12);
 	WFIFOW(fd, 0) = 0x3894;
 	WFIFOL(fd, 2) = account_id;
@@ -83,43 +105,44 @@ void mapif_homunculus_renamed(int32 fd, uint32 account_id, uint32 char_id, unsig
 	WFIFOSET(fd, NAME_LENGTH+12);
 }
 
-bool mapif_homunculus_save(struct s_homunculus* hd)
+/// Runs in a thread
+static bool homunculus_tosql( Sql* handle, struct s_homunculus* hd )
 {
 	char esc_name[NAME_LENGTH*2+1];
 
-	Sql_EscapeStringLen(sql_handle, esc_name, hd->name, strnlen(hd->name, NAME_LENGTH));
+	Sql_EscapeStringLen(handle, esc_name, hd->name, strnlen(hd->name, NAME_LENGTH));
 
 	if( hd->hom_id == 0 )
 	{// new homunculus
-		if( SQL_ERROR == Sql_Query(sql_handle, "INSERT INTO `%s` "
+		if( SQL_ERROR == Sql_Query(handle, "INSERT INTO `%s` "
 			"(`char_id`, `class`,`prev_class`,`name`,`level`,`exp`,`intimacy`,`hunger`, `str`, `agi`, `vit`, `int`, `dex`, `luk`, `hp`,`max_hp`,`sp`,`max_sp`,`skill_point`, `rename_flag`, `vaporize`, `autofeed`) "
 			"VALUES ('%d', '%d', '%d', '%s', '%d', '%" PRIu64 "', '%u', '%d', '%d', %d, '%d', '%d', '%d', '%d', '%u', '%u', '%u', '%u', '%d', '%d', '%d', '%d')",
 			schema_config.homunculus_db, hd->char_id, hd->class_, hd->prev_class, esc_name, hd->level, hd->exp, hd->intimacy, hd->hunger, hd->str, hd->agi, hd->vit, hd->int_, hd->dex, hd->luk,
 			hd->hp, hd->max_hp, hd->sp, hd->max_sp, hd->skillpts, hd->rename_flag, hd->vaporize, hd->autofeed) )
 		{
-			Sql_ShowDebug(sql_handle);
+			Sql_ShowDebug(handle);
 			return false;
 		}
 		else
 		{
-			hd->hom_id = (int32)Sql_LastInsertId(sql_handle);
+			hd->hom_id = (int32)Sql_LastInsertId(handle);
 		}
 	}
 	else
 	{
-		if( SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `char_id`='%d', `class`='%d',`prev_class`='%d',`name`='%s',`level`='%d',`exp`='%" PRIu64 "',`intimacy`='%u',`hunger`='%d', `str`='%d', `agi`='%d', `vit`='%d', `int`='%d', `dex`='%d', `luk`='%d', `hp`='%u',`max_hp`='%u',`sp`='%u',`max_sp`='%u',`skill_point`='%d', `rename_flag`='%d', `vaporize`='%d', `autofeed`='%d' WHERE `homun_id`='%d'",
+		if( SQL_ERROR == Sql_Query(handle, "UPDATE `%s` SET `char_id`='%d', `class`='%d',`prev_class`='%d',`name`='%s',`level`='%d',`exp`='%" PRIu64 "',`intimacy`='%u',`hunger`='%d', `str`='%d', `agi`='%d', `vit`='%d', `int`='%d', `dex`='%d', `luk`='%d', `hp`='%u',`max_hp`='%u',`sp`='%u',`max_sp`='%u',`skill_point`='%d', `rename_flag`='%d', `vaporize`='%d', `autofeed`='%d' WHERE `homun_id`='%d'",
 			schema_config.homunculus_db, hd->char_id, hd->class_, hd->prev_class, esc_name, hd->level, hd->exp, hd->intimacy, hd->hunger, hd->str, hd->agi, hd->vit, hd->int_, hd->dex, hd->luk,
 			hd->hp, hd->max_hp, hd->sp, hd->max_sp, hd->skillpts, hd->rename_flag, hd->vaporize, hd->autofeed, hd->hom_id) )
 		{
-			Sql_ShowDebug(sql_handle);
+			Sql_ShowDebug(handle);
 			return false;
 		}
 	}
 
-	SqlStmt stmt{ *sql_handle };
+	SqlStmt stmt{ *handle };
 
 	// Save skills
-	if( SQL_ERROR == Sql_Query( sql_handle, "DELETE FROM `%s` WHERE `homun_id` = '%d'", schema_config.skill_homunculus_db, hd->hom_id )
+	if( SQL_ERROR == Sql_Query( handle, "DELETE FROM `%s` WHERE `homun_id` = '%d'", schema_config.skill_homunculus_db, hd->hom_id )
 	 || SQL_ERROR == stmt.Prepare( "INSERT INTO `%s` (`homun_id`, `id`, `lv`) VALUES (%d, ?, ?)", schema_config.skill_homunculus_db, hd->hom_id ) ){
 		SqlStmt_ShowDebug(stmt);
 		return false;
@@ -137,7 +160,7 @@ bool mapif_homunculus_save(struct s_homunculus* hd)
 	}
 
 	// Save skill cooldowns
-	if( SQL_ERROR == Sql_Query( sql_handle, "DELETE FROM `%s` WHERE `homun_id` = '%d'", schema_config.skillcooldown_homunculus_db, hd->hom_id )
+	if( SQL_ERROR == Sql_Query( handle, "DELETE FROM `%s` WHERE `homun_id` = '%d'", schema_config.skillcooldown_homunculus_db, hd->hom_id )
 	 || SQL_ERROR == stmt.Prepare( "INSERT INTO `%s` (`homun_id`, `skill`, `tick`) VALUES (%d, ?, ?)", schema_config.skillcooldown_homunculus_db, hd->hom_id ) ){
 		SqlStmt_ShowDebug(stmt);
 		return false;
@@ -166,71 +189,75 @@ bool mapif_homunculus_save(struct s_homunculus* hd)
 
 
 // Load an homunculus
-bool mapif_homunculus_load(int32 homun_id, struct s_homunculus* hd)
+/// Runs in a thread
+/// @param found: Whether the homunculus exists
+/// @return false if there was an error
+static bool homunculus_fromsql( Sql* handle, int32 homun_id, struct s_homunculus* hd, bool& found )
 {
 	char* data;
 	size_t len;
 
 	memset(hd, 0, sizeof(*hd));
+	found = false;
 
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `homun_id`,`char_id`,`class`,`prev_class`,`name`,`level`,`exp`,`intimacy`,`hunger`, `str`, `agi`, `vit`, `int`, `dex`, `luk`, `hp`,`max_hp`,`sp`,`max_sp`,`skill_point`,`rename_flag`, `vaporize`, `autofeed` FROM `%s` WHERE `homun_id`='%u'",
+	if( SQL_ERROR == Sql_Query(handle, "SELECT `homun_id`,`char_id`,`class`,`prev_class`,`name`,`level`,`exp`,`intimacy`,`hunger`, `str`, `agi`, `vit`, `int`, `dex`, `luk`, `hp`,`max_hp`,`sp`,`max_sp`,`skill_point`,`rename_flag`, `vaporize`, `autofeed` FROM `%s` WHERE `homun_id`='%u'",
 		schema_config.homunculus_db, homun_id) )
 	{
-		Sql_ShowDebug(sql_handle);
+		Sql_ShowDebug(handle);
 		return false;
 	}
 
-	if( !Sql_NumRows(sql_handle) )
+	if( !Sql_NumRows(handle) )
 	{	//No homunculus found.
-		Sql_FreeResult(sql_handle);
-		return false;
+		Sql_FreeResult(handle);
+		return true;
 	}
-	if( SQL_SUCCESS != Sql_NextRow(sql_handle) )
+	if( SQL_SUCCESS != Sql_NextRow(handle) )
 	{
-		Sql_ShowDebug(sql_handle);
-		Sql_FreeResult(sql_handle);
+		Sql_ShowDebug(handle);
+		Sql_FreeResult(handle);
 		return false;
 	}
 
 	hd->hom_id = homun_id;
-	Sql_GetData(sql_handle,  1, &data, nullptr); hd->char_id = atoi(data);
-	Sql_GetData(sql_handle,  2, &data, nullptr); hd->class_ = atoi(data);
-	Sql_GetData(sql_handle,  3, &data, nullptr); hd->prev_class = atoi(data);
-	Sql_GetData(sql_handle,  4, &data, &len); safestrncpy(hd->name, data, sizeof(hd->name));
-	Sql_GetData(sql_handle,  5, &data, nullptr); hd->level = atoi(data);
-	Sql_GetData(sql_handle,  6, &data, nullptr); hd->exp = strtoull( data, nullptr, 10 );
-	Sql_GetData(sql_handle,  7, &data, nullptr); hd->intimacy = (uint32)strtoul(data, nullptr, 10);
-	Sql_GetData(sql_handle,  8, &data, nullptr); hd->hunger = atoi(data);
-	Sql_GetData(sql_handle,  9, &data, nullptr); hd->str = atoi(data);
-	Sql_GetData(sql_handle, 10, &data, nullptr); hd->agi = atoi(data);
-	Sql_GetData(sql_handle, 11, &data, nullptr); hd->vit = atoi(data);
-	Sql_GetData(sql_handle, 12, &data, nullptr); hd->int_ = atoi(data);
-	Sql_GetData(sql_handle, 13, &data, nullptr); hd->dex = atoi(data);
-	Sql_GetData(sql_handle, 14, &data, nullptr); hd->luk = atoi(data);
-	Sql_GetData(sql_handle, 15, &data, nullptr); hd->hp = strtoul(data, nullptr, 10);
-	Sql_GetData(sql_handle, 16, &data, nullptr); hd->max_hp = strtoul(data, nullptr, 10);
-	Sql_GetData(sql_handle, 17, &data, nullptr); hd->sp = strtoul(data, nullptr, 10);
-	Sql_GetData(sql_handle, 18, &data, nullptr); hd->max_sp = strtoul(data, nullptr, 10);
-	Sql_GetData(sql_handle, 19, &data, nullptr); hd->skillpts = atoi(data);
-	Sql_GetData(sql_handle, 20, &data, nullptr); hd->rename_flag = atoi(data);
-	Sql_GetData(sql_handle, 21, &data, nullptr); hd->vaporize = atoi(data);
-	Sql_GetData(sql_handle, 22, &data, nullptr); hd->autofeed = atoi(data) != 0;
-	Sql_FreeResult(sql_handle);
+	Sql_GetData(handle,  1, &data, nullptr); hd->char_id = atoi(data);
+	Sql_GetData(handle,  2, &data, nullptr); hd->class_ = atoi(data);
+	Sql_GetData(handle,  3, &data, nullptr); hd->prev_class = atoi(data);
+	Sql_GetData(handle,  4, &data, &len); safestrncpy(hd->name, data, sizeof(hd->name));
+	Sql_GetData(handle,  5, &data, nullptr); hd->level = atoi(data);
+	Sql_GetData(handle,  6, &data, nullptr); hd->exp = strtoull( data, nullptr, 10 );
+	Sql_GetData(handle,  7, &data, nullptr); hd->intimacy = (uint32)strtoul(data, nullptr, 10);
+	Sql_GetData(handle,  8, &data, nullptr); hd->hunger = atoi(data);
+	Sql_GetData(handle,  9, &data, nullptr); hd->str = atoi(data);
+	Sql_GetData(handle, 10, &data, nullptr); hd->agi = atoi(data);
+	Sql_GetData(handle, 11, &data, nullptr); hd->vit = atoi(data);
+	Sql_GetData(handle, 12, &data, nullptr); hd->int_ = atoi(data);
+	Sql_GetData(handle, 13, &data, nullptr); hd->dex = atoi(data);
+	Sql_GetData(handle, 14, &data, nullptr); hd->luk = atoi(data);
+	Sql_GetData(handle, 15, &data, nullptr); hd->hp = strtoul(data, nullptr, 10);
+	Sql_GetData(handle, 16, &data, nullptr); hd->max_hp = strtoul(data, nullptr, 10);
+	Sql_GetData(handle, 17, &data, nullptr); hd->sp = strtoul(data, nullptr, 10);
+	Sql_GetData(handle, 18, &data, nullptr); hd->max_sp = strtoul(data, nullptr, 10);
+	Sql_GetData(handle, 19, &data, nullptr); hd->skillpts = atoi(data);
+	Sql_GetData(handle, 20, &data, nullptr); hd->rename_flag = atoi(data);
+	Sql_GetData(handle, 21, &data, nullptr); hd->vaporize = atoi(data);
+	Sql_GetData(handle, 22, &data, nullptr); hd->autofeed = atoi(data) != 0;
+	Sql_FreeResult(handle);
 
 	hd->intimacy = umin(hd->intimacy,100000);
 	hd->hunger = cap_value(hd->hunger, 0, 100);
 
 	// Load Homunculus Skill
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `id`,`lv` FROM `%s` WHERE `homun_id`=%d", schema_config.skill_homunculus_db, homun_id) )
+	if( SQL_ERROR == Sql_Query(handle, "SELECT `id`,`lv` FROM `%s` WHERE `homun_id`=%d", schema_config.skill_homunculus_db, homun_id) )
 	{
-		Sql_ShowDebug(sql_handle);
+		Sql_ShowDebug(handle);
 		return false;
 	}
-	while( SQL_SUCCESS == Sql_NextRow(sql_handle) )
+	while( SQL_SUCCESS == Sql_NextRow(handle) )
 	{
 		int32 i;
 		// id
-		Sql_GetData(sql_handle, 0, &data, nullptr);
+		Sql_GetData(handle, 0, &data, nullptr);
 		i = atoi(data);
 		if( i < HM_SKILLBASE || i >= HM_SKILLBASE + MAX_HOMUNSKILL )
 			continue;// invalid skill id
@@ -238,27 +265,27 @@ bool mapif_homunculus_load(int32 homun_id, struct s_homunculus* hd)
 		hd->hskill[i].id = (uint16)atoi(data);
 
 		// lv
-		Sql_GetData(sql_handle, 1, &data, nullptr);
+		Sql_GetData(handle, 1, &data, nullptr);
 		hd->hskill[i].lv = (unsigned char)atoi(data);
 	}
-	Sql_FreeResult(sql_handle);
+	Sql_FreeResult(handle);
 
 	// Load Homunuclus Skill Cooldown
-	if (SQL_ERROR == Sql_Query(sql_handle, "SELECT `skill`,`tick` FROM `%s` WHERE `homun_id`=%d", schema_config.skillcooldown_homunculus_db, homun_id)) {
-		Sql_ShowDebug(sql_handle);
+	if (SQL_ERROR == Sql_Query(handle, "SELECT `skill`,`tick` FROM `%s` WHERE `homun_id`=%d", schema_config.skillcooldown_homunculus_db, homun_id)) {
+		Sql_ShowDebug(handle);
 		return false;
 	}
 
 	uint16 count = 0;
 
-	while (SQL_SUCCESS == Sql_NextRow(sql_handle)) {
+	while (SQL_SUCCESS == Sql_NextRow(handle)) {
 		if (count == MAX_SKILLCOOLDOWN) {
 			ShowWarning("Too many skillcooldowns for homunculus %d, skipping.\n", homun_id);
 			break;
 		}
 
 		// Skill
-		Sql_GetData(sql_handle, 0, &data, nullptr);
+		Sql_GetData(handle, 0, &data, nullptr);
 		uint16 skill_id = static_cast<uint16>(strtoul(data, nullptr, 10));
 
 		if (skill_id < HM_SKILLBASE || skill_id >= HM_SKILLBASE + MAX_HOMUNSKILL)
@@ -266,15 +293,17 @@ bool mapif_homunculus_load(int32 homun_id, struct s_homunculus* hd)
 		hd->scd[count].skill_id = skill_id;
 
 		// Tick
-		Sql_GetData(sql_handle, 1, &data, nullptr);
+		Sql_GetData(handle, 1, &data, nullptr);
 		hd->scd[count].tick = strtoll(data, nullptr, 10);
 
 		count++;
 	}
-	Sql_FreeResult(sql_handle);
+	Sql_FreeResult(handle);
 
 	if( charserv_config.save_log )
 		ShowInfo("Homunculus loaded (ID: %d - %s / Class: %d / CID: %d).\n", hd->hom_id, hd->name, hd->class_, hd->char_id);
+
+	found = true;
 
 	return true;
 }
@@ -315,27 +344,48 @@ bool mapif_homunculus_rename(char *name)
 
 void mapif_parse_homunculus_create(int32 fd, int32 len, uint32 account_id, struct s_homunculus* phd)
 {
-	bool result = mapif_homunculus_save(phd);
-	mapif_homunculus_created(fd, account_id, phd, result);
+	std::shared_ptr<struct s_homunculus> hd = std::make_shared<struct s_homunculus>( *phd );
+
+	char_save_run( account_id, [hd, hom_id = phd->hom_id]( Sql* handle ){
+		hd->hom_id = hom_id;
+
+		return homunculus_tosql( handle, hd.get() );
+	}, [hd, fd, account_id]( bool success ){
+		mapif_homunculus_created( fd, account_id, hd.get(), success );
+	} );
 }
 
 void mapif_parse_homunculus_delete(int32 fd, int32 homun_id)
 {
-	bool result = homunculus_delete( sql_handle, homun_id);
-	mapif_homunculus_deleted(fd, result);
+	char_save_run( homun_id, [homun_id]( Sql* handle ){
+		return homunculus_delete( handle, homun_id );
+	}, [fd]( bool success ){
+		mapif_homunculus_deleted( fd, success );
+	} );
 }
 
 void mapif_parse_homunculus_load(int32 fd, uint32 account_id, int32 homun_id)
 {
-	struct s_homunculus hd;
-	bool result = mapif_homunculus_load(homun_id, &hd);
-	mapif_homunculus_loaded(fd, account_id, ( result ? &hd : nullptr ));
+	std::shared_ptr<struct s_homunculus> hd = std::make_shared<struct s_homunculus>();
+	std::shared_ptr<bool> found = std::make_shared<bool>( false );
+
+	char_save_run( homun_id, [hd, found, homun_id]( Sql* handle ){
+		return homunculus_fromsql( handle, homun_id, hd.get(), *found );
+	}, [hd, found, fd, account_id]( bool success ){
+		mapif_homunculus_loaded( fd, account_id, success && *found ? hd.get() : nullptr );
+	} );
 }
 
 void mapif_parse_homunculus_save(int32 fd, int32 len, uint32 account_id, struct s_homunculus* phd)
 {
-	bool result = mapif_homunculus_save(phd);
-	mapif_homunculus_saved(fd, account_id, result);
+	// The order of the saves depends on the id of the homunculus, because the owner is unknown when it is deleted
+	char_save_run( phd->hom_id, [hd = *phd]( Sql* handle ){
+		struct s_homunculus homunculus = hd;
+
+		return homunculus_tosql( handle, &homunculus );
+	}, [fd, account_id]( bool success ){
+		mapif_homunculus_saved( fd, account_id, success );
+	} );
 }
 
 void mapif_parse_homunculus_rename(int32 fd, uint32 account_id, uint32 char_id, char* name)
