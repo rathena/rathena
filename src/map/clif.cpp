@@ -1842,7 +1842,6 @@ void clif_hominfo( const map_session_data* sd, const homun_data *hd, int32 flag 
 #if !(PACKETVER_MAIN_NUM >= 20190619 || PACKETVER_RE_NUM >= 20190605 || PACKETVER_ZERO_NUM >= 20190626)
 	p.itemId = 0; // equip id
 #endif
-	p.atk2 = cap_value( status->rhw.atk2 + status->batk, 0, INT16_MAX );
 	p.matk = i16min( status->matk_max, INT16_MAX ); //FIXME capping to INT16 here is too late
 	p.hit = status->hit;
 	if( battle_config.hom_setting&HOMSET_DISPLAY_LUK ){
@@ -1851,9 +1850,12 @@ void clif_hominfo( const map_session_data* sd, const homun_data *hd, int32 flag 
 		p.crit = status->cri / 10;
 	}
 #ifdef RENEWAL
+	// The base ATK is not displayed, only the random ATK and the bonuses
+	p.atk2 = cap_value( status->rhw.atk2 + status->batk - status_base_atk( hd, status, hd->homunculus.level ), 0, INT16_MAX );
 	p.def = status->def + status->def2;
 	p.mdef = status->mdef + status->mdef2;
 #else
+	p.atk2 = cap_value( status->rhw.atk2 + status->batk, 0, INT16_MAX );
 	p.def = status->def + status->vit;
 	p.mdef = status->mdef;
 #endif
