@@ -8162,6 +8162,7 @@ static uint16 status_calc_speed(block_list *bl, status_change *sc, int32 speed)
 #else
 			val = max( val, 25 );
 #endif
+		}
 		if( sc->getSCE(SC_RUN) )
 			val = max( val, 55 );
 		if( sc->getSCE(SC_AVOID) )
