@@ -14,6 +14,7 @@
 #include <common/mmo.hpp>
 #include <common/msg_conf.hpp>
 #include <common/packets.hpp>
+#include <common/sqlthreads.hpp>
 #include <common/timer.hpp>
 #include <config/core.hpp>
 
@@ -207,6 +208,8 @@ struct CharServ_Config {
 	int32 mail_return_empty;
 
 	int32 allowed_job_flag;
+	int32 save_threads; ///Number of threads that save characters
+	int32 save_batch; ///Maximum number of saves in a transaction
 	int32 clear_parties;
 };
 extern struct CharServ_Config charserv_config;
@@ -309,11 +312,16 @@ int32 char_mmo_char_tobuf( CHARACTER_INFO& info, mmo_charstatus& p );
 void char_save_init( const struct s_sql_login& login );
 /// Finishes all saves
 void char_save_final();
-/// Saves data of characters in an own thread. The saves run one after the other in the order they were added.
+/// Saves data of characters in own threads. The saves of an account run one after the other in the order they were added.
 /// Data that was saved before can be loaded in the same way.
 /// @param save: Runs in the thread. Can only use its handle and data that was copied, returns whether it was successful.
+///	It runs again if the transaction failed.
 /// @param done: Runs in the main thread afterwards.
-void char_save_run( std::function<bool( Sql* handle )> save, std::function<void( bool success )> done );
+void char_save_run( uint32 account_id, SqlThreads::save_func save, SqlThreads::saved_func done = nullptr );
+/// Like char_save_run for a query without a result
+void char_save_query( uint32 account_id, std::string query );
+/// Waits until everything that was added so far is saved
+void char_save_wait();
 int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p);
 /// Loads a character. It does not use anything else of the main thread, so it can run in a thread.
 /// @param db_sex: Receives the gender that is in the database

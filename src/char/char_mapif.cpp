@@ -1336,7 +1336,13 @@ int32 chmapif_bonus_script_get(int32 fd) {
 	RFIFOSKIP(fd,6);
 
 	// The scripts need the inventory. If it is still loaded by the thread, it has to be sent before.
-	char_save_run( []( Sql* handle ){
+	std::shared_ptr<struct mmo_charstatus> cp = util::umap_find( char_get_chardb(), cid );
+
+	if( cp == nullptr ){
+		char_save_wait();
+	}
+
+	char_save_run( cp != nullptr ? cp->account_id : 0, []( Sql* handle ){
 		return true;
 	}, [fd, cid]( bool success ){
 		if( session_isActive( fd ) && session[fd]->flag.server ){

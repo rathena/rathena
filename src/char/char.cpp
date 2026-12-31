@@ -140,6 +140,18 @@ static bool char_save_uses( const char* query, const char* table ){
 	return false;
 }
 
+/// Tables that are used by the threads
+static std::vector<const char*> char_save_tables(){
+	std::vector<const char*> tables = { schema_config.char_db, schema_config.inventory_db, schema_config.cart_db, schema_config.guild_storage_db,
+		schema_config.skill_db, schema_config.memo_db, schema_config.friend_db, schema_config.hotkey_db, schema_config.mercenary_owner_db };
+
+	for( const auto& storage : interServerDb ){
+		tables.push_back( storage.second->table );
+	}
+
+	return tables;
+}
+
 /// Called with each query of the main thread. A query that uses data of a character has to wait until all earlier saves are finished,
 /// so the main thread never reads old data and is never overwritten by an earlier save.
 static void char_save_guard( const char* query ){
@@ -147,20 +159,38 @@ static void char_save_guard( const char* query ){
 		return;
 	}
 
-	for( const char* table : { schema_config.char_db, schema_config.inventory_db, schema_config.cart_db, schema_config.guild_storage_db,
-		schema_config.skill_db, schema_config.memo_db, schema_config.friend_db, schema_config.hotkey_db, schema_config.mercenary_owner_db } ){
+	for( const char* table : char_save_tables() ){
 		if( char_save_uses( query, table ) ){
 			save_threads->wait();
 			return;
 		}
 	}
+}
 
-	for( const auto& storage : interServerDb ){
-		if( char_save_uses( query, storage.second->table ) ){
-			save_threads->wait();
-			return;
-		}
+/// Returns the names of the tables that do not support transactions
+static std::string char_save_without_transactions(){
+	std::string query = "SELECT `TABLE_NAME` FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA`=DATABASE() AND `ENGINE`<>'InnoDB' AND `TABLE_NAME` IN (";
+	std::string result;
+	char* data;
+
+	for( const char* table : char_save_tables() ){
+		query += "'" + std::string( table ) + "',";
 	}
+
+	query.back() = ')';
+
+	if( SQL_ERROR == Sql_QueryStr( sql_handle, query.c_str() ) ){
+		Sql_ShowDebug( sql_handle );
+		return "?";
+	}
+
+	while( SQL_SUCCESS == Sql_NextRow( sql_handle ) && SQL_SUCCESS == Sql_GetData( sql_handle, 0, &data, nullptr ) ){
+		result += ( result.empty() ? "" : ", " ) + std::string( data );
+	}
+
+	Sql_FreeResult( sql_handle );
+
+	return result;
 }
 
 void char_save_init( const s_sql_login& login ){
@@ -168,11 +198,22 @@ void char_save_init( const s_sql_login& login ){
 		return;
 	}
 
-	// It is only one, so everything is saved in the same order as it was sent by the map-servers.
+	std::string tables = char_save_without_transactions();
+	// Without transactions everything is saved in the same order as it was sent by the map-servers.
 	// Otherwise items that were moved could be lost or doubled if the server crashes.
+	size_t threads = 1;
+
 	save_threads = std::make_unique<SqlThreads>( "save" );
 
-	if( !save_threads->start( 1, login ) ){
+	if( tables.empty() ){
+		threads = charserv_config.save_threads;
+		save_threads->set_transactions( charserv_config.save_batch );
+		ShowStatus( "Characters are saved by %d threads with up to %d saves per transaction.\n", charserv_config.save_threads, charserv_config.save_batch );
+	}else{
+		ShowInfo( "Characters are saved by one thread and without transactions, because these tables do not use InnoDB: %s\n", tables.c_str() );
+	}
+
+	if( !save_threads->start( threads, login ) ){
 		save_threads = nullptr;
 		return;
 	}
@@ -184,33 +225,42 @@ void char_save_final(){
 	save_threads = nullptr;
 }
 
-void char_save_run( std::function<bool( Sql* handle )> save, std::function<void( bool success )> done ){
+void char_save_run( uint32 account_id, SqlThreads::save_func save, SqlThreads::saved_func done ){
 	if( save_threads == nullptr ){
-		done( save( sql_handle ) );
+		bool success = save( sql_handle );
+
+		if( done != nullptr ){
+			done( success );
+		}
+
 		return;
 	}
 
-	std::shared_ptr<bool> success = std::make_shared<bool>( false );
+	save_threads->save( account_id, std::move( save ), std::move( done ) );
+}
 
-	save_threads->run( 0, [save = std::move( save ), success]( Sql* handle ){
-		*success = save( handle );
-	}, [done = std::move( done ), success](){
-		done( *success );
+void char_save_query( uint32 account_id, std::string query ){
+	char_save_run( account_id, [query = std::move( query )]( Sql* handle ){
+		if( SQL_ERROR == Sql_QueryStr( handle, query.c_str() ) ){
+			Sql_ShowDebug( handle );
+			return false;
+		}
+
+		Sql_FreeResult( handle );
+
+		return true;
 	} );
 }
 
-/// Changes the online status of characters
-static void char_save_online( std::string query ){
+void char_save_wait(){
 	if( save_threads != nullptr ){
-		save_threads->query( 0, std::move( query ) );
-	}else if( SQL_ERROR == Sql_QueryStr( sql_handle, query.c_str() ) ){
-		Sql_ShowDebug( sql_handle );
+		save_threads->wait();
 	}
 }
 
 void char_set_char_online(int32 map_id, uint32 char_id, uint32 account_id) {
 	//Update DB
-	char_save_online( "UPDATE `" + std::string( schema_config.char_db ) + "` SET `online`='1', `last_login`=NOW() WHERE `char_id`='" + std::to_string( char_id ) + "' LIMIT 1" );
+	char_save_query( account_id, "UPDATE `" + std::string( schema_config.char_db ) + "` SET `online`='1', `last_login`=NOW() WHERE `char_id`='" + std::to_string( char_id ) + "' LIMIT 1" );
 
 	//Check to see for online conflicts
 	std::shared_ptr<struct online_char_data> character = util::umap_find( char_get_onlinedb(), account_id );
@@ -251,7 +301,7 @@ void char_set_char_online(int32 map_id, uint32 char_id, uint32 account_id) {
 void char_set_char_offline(uint32 char_id, uint32 account_id){
 	if ( char_id == -1 )
 	{
-		char_save_online( "UPDATE `" + std::string( schema_config.char_db ) + "` SET `online`='0' WHERE `account_id`='" + std::to_string( account_id ) + "'" );
+		char_save_query( account_id, "UPDATE `" + std::string( schema_config.char_db ) + "` SET `online`='0' WHERE `account_id`='" + std::to_string( account_id ) + "'" );
 	}
 	else
 	{
@@ -261,7 +311,7 @@ void char_set_char_offline(uint32 char_id, uint32 account_id){
 		if (cp)
 			char_get_chardb().erase( char_id );
 
-		char_save_online( "UPDATE `" + std::string( schema_config.char_db ) + "` SET `online`='0' WHERE `char_id`='" + std::to_string( char_id ) + "' LIMIT 1" );
+		char_save_query( account_id, "UPDATE `" + std::string( schema_config.char_db ) + "` SET `online`='0' WHERE `char_id`='" + std::to_string( char_id ) + "' LIMIT 1" );
 	}
 
 	std::shared_ptr<struct online_char_data> character = util::umap_find( char_get_onlinedb(), account_id );
@@ -628,7 +678,7 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 
 	memcpy( cp.get(), p, sizeof( struct mmo_charstatus ) );
 
-	char_save_run( [data, saved]( Sql* handle ){
+	char_save_run( p->account_id, [data, saved]( Sql* handle ){
 		return char_mmo_char_save( handle, data.get(), saved.get() );
 	}, [char_id]( bool success ){
 		if( !success ){
@@ -2976,6 +3026,8 @@ void char_set_defaults(){
 #endif
 
 	charserv_config.clear_parties = 0;
+	charserv_config.save_threads = 4;
+	charserv_config.save_batch = 32;
 }
 
 /**
@@ -3262,6 +3314,10 @@ bool char_config_read(const char* cfgName, bool normal){
 			charserv_config.allowed_job_flag = atoi(w2);
 		} else if (strcmpi(w1, "clear_parties") == 0) {
 			charserv_config.clear_parties = config_switch(w2);
+		} else if (strcmpi(w1, "save_threads") == 0) {
+			charserv_config.save_threads = cap_value(atoi(w2), 1, 32);
+		} else if (strcmpi(w1, "save_batch") == 0) {
+			charserv_config.save_batch = cap_value(atoi(w2), 1, 1000);
 		} else if (strcmpi(w1, "import") == 0) {
 			char_config_read(w2, normal);
 		}

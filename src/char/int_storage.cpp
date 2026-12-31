@@ -99,9 +99,9 @@ bool guild_storage_tosql(int32 guild_id, struct s_storage* p)
 	std::shared_ptr<struct s_storage> stor = std::make_shared<struct s_storage>( *p );
 	int32 max = inter_guild_storagemax(guild_id);
 
-	char_save_run( [stor, guild_id, max]( Sql* handle ){
+	char_save_run( guild_id, [stor, guild_id, max]( Sql* handle ){
 		return char_memitemdata_to_sql(handle, stor->u.items_guild, max, guild_id, TABLE_GUILD_STORAGE, stor->stor_id) == 0;
-	}, []( bool success ){} );
+	} );
 
 	return true;
 }
@@ -168,7 +168,7 @@ bool mapif_load_guild_storage(int32 fd,uint32 account_id,int32 guild_id, char fl
 
 		Sql_FreeResult(sql_handle);
 
-		char_save_run( [stor, guild_id, max]( Sql* handle ){
+		char_save_run( guild_id, [stor, guild_id, max]( Sql* handle ){
 			return guild_storage_fromsql(handle, guild_id, max, stor.get());
 		}, [stor, fd, account_id, guild_id, flag]( bool success ){
 			// The map-server could be gone
@@ -486,7 +486,7 @@ bool mapif_parse_StorageLoad(int32 fd) {
 	stor->state.get = (mode&STOR_MODE_GET) ? 1 : 0;
 
 	//ShowInfo("Loading storage for AID=%d.\n", aid);
-	char_save_run( [stor, type, aid, cid]( Sql* handle ){
+	char_save_run( aid, [stor, type, aid, cid]( Sql* handle ){
 		switch (type) {
 			case TABLE_INVENTORY:
 				return inventory_fromsql(handle, cid, stor.get());
@@ -534,7 +534,7 @@ bool mapif_parse_StorageSave(int32 fd) {
 	mapif_storage_saved(fd, aid, cid, true, type, stor_id);
 
 	//ShowInfo("Saving storage data for AID=%d.\n", aid);
-	char_save_run( [stor, type, aid, cid]( Sql* handle ){
+	char_save_run( aid, [stor, type, aid, cid]( Sql* handle ){
 		switch(type){
 			case TABLE_INVENTORY:
 				return inventory_tosql(handle, cid, stor.get()) == 0;

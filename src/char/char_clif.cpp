@@ -419,7 +419,8 @@ void chclif_load_list( int32 fd, char_session_data& session_data, char_list_func
 	uint32 account_id = session_data.account_id;
 	std::shared_ptr<char_list> list = std::make_shared<char_list>();
 
-	char_save_run( [account_id, list]( Sql* handle ){
+	char_save_run( account_id, [account_id, list]( Sql* handle ){
+		list->clear();
 		return char_mmo_chars_load( handle, account_id, *list );
 	}, [fd, number, list, done]( bool success ){
 		char_session_data* sd = chclif_loading_session( fd, number );
@@ -976,7 +977,7 @@ static void chclif_load_selected( int32 fd, char_session_data& session_data, uin
 	std::shared_ptr<uint32> char_id = std::make_shared<uint32>( 0 );
 
 	// Check if the character exists and is not scheduled for deletion
-	char_save_run( [account_id, slot, char_id]( Sql* handle ){
+	char_save_run( account_id, [account_id, slot, char_id]( Sql* handle ){
 		char* data;
 		bool found = false;
 
@@ -1012,7 +1013,7 @@ static void chclif_load_selected( int32 fd, char_session_data& session_data, uin
 		std::shared_ptr<struct mmo_charstatus> char_dat = std::make_shared<struct mmo_charstatus>();
 		std::shared_ptr<char> db_sex = std::make_shared<char>( 'M' );
 
-		char_save_run( [char_id, char_dat, db_sex]( Sql* handle ){
+		char_save_run( sd->account_id, [char_id, char_dat, db_sex]( Sql* handle ){
 			return char_mmo_char_load( handle, *char_id, char_dat.get(), true, *db_sex );
 		}, [fd, number, slot, char_id, char_dat, db_sex, done]( bool success ){
 			char_session_data* sd = chclif_loading_session( fd, number );
