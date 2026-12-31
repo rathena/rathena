@@ -9851,7 +9851,7 @@ t_tick status_get_sc_def(const block_list* src, const block_list* bl, sc_type ty
 			break;
 		case SC_B_TRAP:
 			// Resistance: 0.5 seconds for every 10 STR
-			tick_def2 = (sd ? status->str : status_get_base_status(bl)->str) / 10 * 500;
+			tick_def2 = (sd != nullptr ? status->str : status_get_base_status(bl)->str) / 10 * 500;
 			break;
 		case SC_NORECOVER_STATE:
 			tick_def2 = status->luk * 100;
