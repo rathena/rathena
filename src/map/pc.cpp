@@ -8278,14 +8278,25 @@ int32 pc_checkbaselevelup(map_session_data *sd) {
 
 	if ((sd->class_&MAPID_SECONDMASK) == MAPID_SUPER_NOVICE) {
 		for (const auto &status : status_db) {
-			if (status.second->flag[SCF_SUPERNOVICEANGEL])
-				sc_start(sd, sd, status.second->type, 100, skill_get_max(status.second->skill_id), 120000); //All buffs with super novice flag for 2 minutes
+			if (status.second->flag[SCF_SUPERNOVICEANGEL]) {
+				sc_type type = status.second->type;
+
+				//All buffs with super novice flag for 2 minutes
+				if (!sc_start(sd, sd, type, 100, skill_get_max(status.second->skill_id), 120000))
+					continue;
+
+				status_change_entry* sce = sd->sc.getSCE(type);
+
+				if (sce == nullptr)
+					continue;
+
+				// The strength of these two is fixed and doesn't depend on the skill
+				if (type == SC_KYRIE)
+					sce->val2 = 30; // Damage to absorb
+				else if (type == SC_SUFFRAGIUM)
+					sce->val2 = 45; // Cast time reduction in percent
+			}
 		}
-		// The strength of these two is fixed and doesn't depend on the skill
-		if (status_change_entry* sce = sd->sc.getSCE(SC_KYRIE); sce != nullptr)
-			sce->val2 = 30; // Damage to absorb
-		if (status_change_entry* sce = sd->sc.getSCE(SC_SUFFRAGIUM); sce != nullptr)
-			sce->val2 = 45; // Cast time reduction in percent
 		if (sd->state.snovice_dead_flag)
 			sd->state.snovice_dead_flag = 0; //Reenable steelbody resurrection on dead.
 	} else if( (sd->class_&MAPID_FIRSTMASK) == MAPID_TAEKWON ) {
