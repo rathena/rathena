@@ -5120,6 +5120,9 @@ int32 status_calc_homunculus_(homun_data *hd, uint8 opt)
 	if((skill_lv = hom_checkskill(hd, HLIF_BRAIN)) > 0)
 		status->max_sp += skill_lv * status->max_sp / 100;
 
+	// Resets the base ATK and MATK, so it has to be called before the bonuses below
+	status_calc_misc(hd, status, hom.level);
+
 	if((skill_lv = hom_checkskill(hd, MH_CLASSY_FLUTTER)) > 0) {
 		status->matk_min += 100 + 60* skill_lv;
 		status->matk_max += 100 + 60* skill_lv;
@@ -5156,8 +5159,6 @@ int32 status_calc_homunculus_(homun_data *hd, uint8 opt)
 	status->rhw.atk = status->dex;
 	status->rhw.atk2 = status->str + hom.level;
 #endif
-
-	status_calc_misc(hd, status, hom.level);
 
 	status_cpy(&hd->battle_status, status);
 	return 1;
@@ -6286,6 +6287,14 @@ void status_calc_bl_main(block_list& bl, std::bitset<SCB_MAX> flag)
 		// StatusMATK
 		int32 matk_min = status_base_matk_min(&bl, status, lv);
 		int32 matk_max = status_base_matk_max(&bl, status, lv);
+
+		// Keep the MATK bonus of homunculus passives
+		if (bl.type == BL_HOM) {
+			int32 bonus = b_status->matk_max - status_base_matk_max(&bl, b_status, lv);
+
+			matk_min += bonus;
+			matk_max += bonus;
+		}
 
 		if (sd != nullptr) {
 			// Soul energy spheres increase MATK (not displayed in status window).
