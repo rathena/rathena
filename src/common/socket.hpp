@@ -147,6 +147,19 @@ int32 RFIFOSKIP(int32 fd, size_t len);
 
 int32 do_sockets(t_tick next);
 void do_close(int32 fd);
+// Settings of the loop metric (see core.cpp)
+extern int32 loop_metric_interval;
+extern int32 loop_metric_slow;
+// Time the last do_sockets call has waited for data in ms, only measured with the loop metric
+extern t_tick socket_wait_time;
+
+struct s_socket_metric{
+	int32 sessions; ///< Open connections
+	size_t queued; ///< Unsent bytes of all connections
+	size_t queued_max; ///< Unsent bytes of the connection that has the most
+};
+struct s_socket_metric socket_metric( void );
+
 void socket_init(void);
 void socket_final(void);
 

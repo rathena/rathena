@@ -6,6 +6,10 @@ inst_launch_workaround
 
 PATH=./:$PATH
 LOG_DIR="./log"
+#the server logs in $LOG_DIR are closed after this many hours (0=only when a server starts)
+LOG_ROTATE_HOURS=${LOG_ROTATE_HOURS:-24}
+#closed server logs are deleted after this many days (0=never)
+LOG_KEEP_DAYS=${LOG_KEEP_DAYS:-30}
 
 print_start() {
 	#    more << EOF
@@ -25,6 +29,31 @@ get_status(){
 	#return ${PSRUN} #seems to cause an issue for some os
 }
 
+#close the log of server $1: it becomes $1.<time>.log and an empty one is started, the server can keep running
+rotate_log(){
+	LOGRUN="$LOG_DIR/$1.log"
+	if [ -s "$LOGRUN" ]; then
+		CLOSED="$LOG_DIR/$1.$(date +%Y%m%d-%H%M%S).log"
+		#tee keeps the file open, so it is copied and emptied
+		if cp -p "$LOGRUN" "$CLOSED"; then
+			: > "$LOGRUN"
+		else
+			echo "Cannot write $CLOSED, the log of '$1' goes on"
+			rm -f "$CLOSED"
+		fi
+	fi
+	if [ "$LOG_KEEP_DAYS" -gt 0 ]; then
+		find "$LOG_DIR" -name "$1.[0-9]*.log" -mtime "+$LOG_KEEP_DAYS" -exec rm -f {} +
+	fi
+}
+
+rotate_all(){
+	for s in ${L_SRV} ${C_SRV} ${M_SRV} ${W_SRV}
+	do
+		rotate_log $s
+	done
+}
+
 #checking if already started, launch and mark in log
 start_serv(){ 
 	get_status $1
@@ -36,7 +65,8 @@ start_serv(){
 		echo "My logfile=${LOGFILE}"
 		if [ -z ${PSRUN} ]; then
 			if [ -e ./${FIFO} ]; then rm "$FIFO"; fi
-			mkfifo "$FIFO"; tee "$LOGRUN" < "$FIFO" & "./$1" > "$FIFO" 2>&1 & PID=$!
+			rotate_log $1
+			mkfifo "$FIFO"; tee -a "$LOGRUN" < "$FIFO" & "./$1" > "$FIFO" 2>&1 & PID=$!
 			#"./$1" > >(tee "$LOGRUN") 2>&1 & PID=$! #bash only
 			echo "$PID" > .$1.pid
 			echo "Server '$1' started at $(date +"%m-%d-%H:%M-%S")" | tee ${LOGFILE}
@@ -59,7 +89,12 @@ watch_serv(){
 
 	#now checking status and looping
 	count=0;
+	rotated=$(date +%s)
 	while true; do
+		if [ "$LOG_ROTATE_HOURS" -gt 0 ] && [ $(($(date +%s) - rotated)) -ge $((LOG_ROTATE_HOURS * 3600)) ]; then
+			rotate_all
+			rotated=$(date +%s)
+		fi
 		for i in ${L_SRV} ${C_SRV} ${M_SRV} ${W_SRV}
 		do
 			LOGFILE="$LOG_DIR/$i.launch.log"
@@ -76,7 +111,8 @@ watch_serv(){
 				echo "restarting server at time at $(date +"%m-%d-%H:%M-%S")"
 				echo "restarting server at time at $(date +"%m-%d-%H:%M-%S")" >> ${LOGFILE}
 				if [ -e $FIFO ]; then rm $FIFO; fi
-				mkfifo "$FIFO"; tee "$LOGRUN" < "$FIFO" & "./$i" > "$FIFO" 2>&1 & PID=$!
+				rotate_log $i
+				mkfifo "$FIFO"; tee -a "$LOGRUN" < "$FIFO" & "./$i" > "$FIFO" 2>&1 & PID=$!
 				echo "$PID" > .$i.pid
 				if [ $2 ] && [ $2 -lt $count ]; then break; fi
 			fi
@@ -163,6 +199,9 @@ case $1 in
 			if [ ${PSRUN} ]; then echo "'${i}' is running p${PSRUN}"; else echo "'${i}' seems to be down"; fi
 		done
 	;;
+	'rotate')
+		rotate_all
+	;;
 	'val_runonce')
 		for i in ${L_SRV} ${C_SRV} ${M_SRV} ${W_SRV}
 		do
@@ -181,6 +220,7 @@ case $1 in
 				echo "syntax: 'start {--enlog}'"
 				echo "This option will start the servers"
 				echo "--enlog will write all terminal output into a log/\$servname.log file"
+				echo "The log of the last run is kept as log/\$servname.<time>.log, see 'help rotate'"
 			;;
 			'stop')
 				echo "This option will shut the servers down"
@@ -202,6 +242,13 @@ case $1 in
 				echo "<restart_interval> delay in seconds before rechecking if a server is down (default 10) "
 				echo "<restart_count> how many times the servers should be restarted (default 3), (-1=indefinitly)"
 			;;
+			'rotate')
+				echo "syntax: 'rotate'"
+				echo "This option will close the log/\$servname.log files as log/\$servname.<time>.log, the servers keep running"
+				echo "'watch' does this every 24 hours, 'start --enlog' only at the start: add 'rotate' to cron if you use that"
+				echo "Closed logs are deleted after 30 days"
+				echo "Change this with the variables LOG_ROTATE_HOURS (0=only at the start) and LOG_KEEP_DAYS (0=never delete)"
+			;;
 			'val_runonce')
 				echo "syntax: 'val_runonce'"
 				echo "This option will run valgrind with run-once to check the servers"
@@ -211,14 +258,14 @@ case $1 in
 				echo "This option will run valgrind with the servers"
 			;;
 			*)
-				echo "Please specify a command you would like more info on { start | stop | restart | status | watch }"
+				echo "Please specify a command you would like more info on { start | stop | restart | status | watch | rotate }"
 				read -p "Enter a valid command: " readEnterKey
 				$0 "help" $readEnterKey
 			;;
 		esac
 	;;
 	*)
-		echo "Usage: athena-start { start | stop | restart | status | watch | help | val_runonce | valchk }"
+		echo "Usage: athena-start { start | stop | restart | status | watch | rotate | help | val_runonce | valchk }"
 		read -p "Enter a valid option: " readEnterKey
 		$0 $readEnterKey
 	;;

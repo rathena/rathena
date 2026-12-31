@@ -352,11 +352,21 @@ t_tick settick_timer(int32 tid, t_tick tick)
 	return tick;
 }
 
+struct s_timer_metric timer_metric = {};
+
+/// Returns the number of active timers.
+size_t timer_count( void ){
+	return BHEAP_LENGTH( timer_heap );
+}
+
 /// Executes all expired timers.
 /// Returns the value of the smallest non-expired timer (or 1 second if there aren't any).
 t_tick do_timer(t_tick tick)
 {
 	t_tick diff = TIMER_MAX_INTERVAL; // return value
+
+	timer_metric.slowest_time = 0;
+	timer_metric.slowest = nullptr;
 
 	// process all timers one by one
 	while( BHEAP_LENGTH(timer_heap) )
@@ -373,11 +383,24 @@ t_tick do_timer(t_tick tick)
 
 		if( timer_data[tid].func )
 		{
+			TimerFunc func = timer_data[tid].func;
+			t_tick start = timer_metric.enabled ? gettick_nocache() : 0;
+
 			if( diff < -1000 )
 				// timer was delayed for more than 1 second, use current tick instead
 				timer_data[tid].func(tid, tick, timer_data[tid].id, timer_data[tid].data);
 			else
 				timer_data[tid].func(tid, timer_data[tid].tick, timer_data[tid].id, timer_data[tid].data);
+
+			if( timer_metric.enabled ){
+				t_tick duration = gettick_nocache() - start;
+
+				timer_metric.run++;
+				if( duration > timer_metric.slowest_time ){
+					timer_metric.slowest_time = duration;
+					timer_metric.slowest = func;
+				}
+			}
 		}
 
 		// in the case the function didn't change anything...
