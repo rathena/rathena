@@ -1481,16 +1481,27 @@ void char_mmo_char_loaded( struct mmo_charstatus* p, bool load_everything, char 
 	memcpy( cp.get(), p, sizeof( struct mmo_charstatus ) );
 }
 
-int32 char_mmo_char_fromsql(uint32 char_id, struct mmo_charstatus* p, bool load_everything) {
-	char db_sex;
+void char_load_for_map( uint32 account_id, uint32 char_id, std::function<void( std::shared_ptr<struct mmo_charstatus> char_data )> done ){
+	std::shared_ptr<struct mmo_charstatus> cp = util::umap_find( char_get_chardb(), char_id );
 
-	if( !char_mmo_char_load( sql_handle, char_id, p, load_everything, db_sex ) ){
-		return 0;
+	if( cp != nullptr ){
+		done( cp );
+		return;
 	}
 
-	char_mmo_char_loaded( p, load_everything, db_sex );
+	std::shared_ptr<struct mmo_charstatus> char_dat = std::make_shared<struct mmo_charstatus>();
+	std::shared_ptr<char> db_sex = std::make_shared<char>( 'U' );
 
-	return 1;
+	char_save_run( account_id, [char_dat, db_sex, char_id]( Sql* handle ){
+		return char_mmo_char_load( handle, char_id, char_dat.get(), true, *db_sex );
+	}, [char_dat, db_sex, char_id, done = std::move( done )]( bool success ){
+		// It could be loaded by another request in the meantime
+		if( success && util::umap_find( char_get_chardb(), char_id ) == nullptr ){
+			char_mmo_char_loaded( char_dat.get(), true, *db_sex );
+		}
+
+		done( util::umap_find( char_get_chardb(), char_id ) );
+	} );
 }
 
 //==========================================================================================================

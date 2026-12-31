@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring> //memcpy
 #include <memory>
+#include <vector>
 
 #include <common/malloc.hpp>
 #include <common/showmsg.hpp>
@@ -638,14 +639,77 @@ int32 chmapif_parse_req_skillcooldown(int32 fd){
  * @param fd :Link to mapserv
  * @param nok : 0=accepted or no=1
  */
-void chmapif_changemapserv_ack(int32 fd, bool nok){
+static void chmapif_changemapserv_ack( int32 fd, const std::vector<uint8>& packet, bool nok ){
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return;
+
 	// TODO: Refactor... You crazy *** [Lemongrass]
-    WFIFOHEAD( fd, 28 + MAP_NAME_LENGTH_EXT );
-    WFIFOW(fd,0) = 0x2b06;
-    memcpy( WFIFOP( fd, 2 ), RFIFOP( fd, 2 ), 26 + MAP_NAME_LENGTH_EXT );
-    if(nok) 
-	WFIFOL(fd,6) = 0; //Set login1 to 0.(not ok)
-    WFIFOSET( fd, 28 + MAP_NAME_LENGTH_EXT );
+	WFIFOHEAD( fd, 28 + MAP_NAME_LENGTH_EXT );
+	WFIFOW(fd,0) = 0x2b06;
+	memcpy( WFIFOP( fd, 2 ), &packet[2], 26 + MAP_NAME_LENGTH_EXT );
+	if(nok)
+		WFIFOL(fd,6) = 0; //Set login1 to 0.(not ok)
+	WFIFOSET( fd, 28 + MAP_NAME_LENGTH_EXT );
+}
+
+/**
+ * The character of a player that requested to change the map-serv is loaded
+ * @param fd: map-server that sent the request
+ * @param packet: the request
+ * @param char_data: the character or nullptr if it was not found
+ */
+static void chmapif_changemapserv( int32 fd, const std::vector<uint8>& packet, std::shared_ptr<struct mmo_charstatus> char_data ){
+	int32 map_id, map_fd = -1;
+	int32 offset = 18 + MAP_NAME_LENGTH_EXT;
+	const uint8* buf = packet.data();
+
+	map_id = char_search_mapserver( RBUFCP( buf, 18 ), ntohl( RBUFL( buf, offset + 4 ) ), ntohs( RBUFW( buf, offset + 8 ) ) ); //Locate mapserver by ip and port.
+	if (map_id >= 0)
+		map_fd = map_server[map_id].fd;
+
+	if( global_core->is_running() &&
+		session_isActive(map_fd) &&
+		char_data )
+	{	//Send the map server the auth of this player.
+		uint32 aid = RBUFL( buf, 2 );
+
+		//Update the "last map" as this is where the player must be spawned on the new map server.
+		safestrncpy( char_data->last_point.map, RBUFCP( buf, 18 ), MAP_NAME_LENGTH_EXT );
+		char_data->last_point.x = RBUFW( buf, offset + 0 );
+		char_data->last_point.y = RBUFW( buf, offset + 2 );
+		char_data->sex = RBUFB( buf, offset + 10 );
+
+		// create temporary auth entry
+		std::shared_ptr<struct auth_node> node = std::make_shared<struct auth_node>();
+
+		node->account_id = aid;
+		node->char_id = char_data->char_id;
+		node->login_id1 = RBUFL(buf,6);
+		node->login_id2 = RBUFL(buf,10);
+		node->sex = char_data->sex;
+		node->expiration_time = 0; // FIXME (this thing isn't really supported we could as well purge it instead of fixing)
+		node->ip = ntohl( RBUFL( buf, offset + 11 ) );
+		node->group_id = RBUFL( buf, offset + 15 );
+		node->changing_mapservers = 1;
+
+		char_get_authdb()[node->account_id] = node;
+
+		std::shared_ptr<struct online_char_data> data = util::umap_find( char_get_onlinedb(), aid );
+
+		if( data == nullptr ){
+			data = std::make_shared<struct online_char_data>( aid );
+			char_get_onlinedb()[aid] = data;
+		}
+
+		data->char_id = char_data->char_id;
+		data->server = map_id; //Update server where char is.
+
+		//Reply with an ack.
+		chmapif_changemapserv_ack( fd, packet, false );
+	} else { //Reply with nak
+		chmapif_changemapserv_ack( fd, packet, true );
+	}
 }
 
 /**
@@ -657,70 +721,19 @@ int32 chmapif_parse_reqchangemapserv(int32 fd){
 	if( RFIFOREST( fd ) < ( 37 + MAP_NAME_LENGTH_EXT ) ){
 		return 0;
 	}
-	else {
-		int32 map_id, map_fd = -1;
-		struct mmo_charstatus char_dat;
-		int32 offset = 18 + MAP_NAME_LENGTH_EXT;
 
-		map_id = char_search_mapserver( RFIFOCP( fd, 18 ), ntohl( RFIFOL( fd, offset + 4 ) ), ntohs( RFIFOW( fd, offset + 8 ) ) ); //Locate mapserver by ip and port.
-		if (map_id >= 0)
-			map_fd = map_server[map_id].fd;
+	std::vector<uint8> packet( RFIFOP( fd, 0 ), RFIFOP( fd, 0 ) + 37 + MAP_NAME_LENGTH_EXT );
 
-		uint32 char_id = RFIFOL( fd, 14 );
+	RFIFOSKIP( fd, 37 + MAP_NAME_LENGTH_EXT );
 
-		// Char should just had been saved before this packet, so this should be safe. [Skotlex]
-		std::shared_ptr<struct mmo_charstatus> char_data = util::umap_find( char_get_chardb(), char_id );
+	uint32 account_id = RBUFL( packet.data(), 2 );
+	uint32 char_id = RBUFL( packet.data(), 14 );
 
-		// Really shouldn't happen.
-		if( char_data == nullptr ){
-			char_mmo_char_fromsql( char_id, &char_dat, true );
-			char_data = util::umap_find( char_get_chardb(), char_id );
-		}
+	// Char should just had been saved before this packet, so this should be safe. [Skotlex]
+	char_load_for_map( account_id, char_id, [fd, packet = std::move( packet )]( std::shared_ptr<struct mmo_charstatus> char_data ){
+		chmapif_changemapserv( fd, packet, char_data );
+	} );
 
-		if( global_core->is_running() &&
-			session_isActive(map_fd) &&
-			char_data )
-		{	//Send the map server the auth of this player.
-			uint32 aid = RFIFOL( fd, 2 );
-
-			//Update the "last map" as this is where the player must be spawned on the new map server.
-			safestrncpy( char_data->last_point.map, RFIFOCP( fd, 18 ), MAP_NAME_LENGTH_EXT );
-			char_data->last_point.x = RFIFOW( fd, offset + 0 );
-			char_data->last_point.y = RFIFOW( fd, offset + 2 );
-			char_data->sex = RFIFOB( fd, offset + 10 );
-
-			// create temporary auth entry
-			std::shared_ptr<struct auth_node> node = std::make_shared<struct auth_node>();
-
-			node->account_id = aid;
-			node->char_id = char_id;
-			node->login_id1 = RFIFOL(fd,6);
-			node->login_id2 = RFIFOL(fd,10);
-			node->sex = char_data->sex;
-			node->expiration_time = 0; // FIXME (this thing isn't really supported we could as well purge it instead of fixing)
-			node->ip = ntohl( RFIFOL( fd, offset + 11 ) );
-			node->group_id = RFIFOL( fd, offset + 15 );
-			node->changing_mapservers = 1;
-
-			char_get_authdb()[node->account_id] = node;
-
-			std::shared_ptr<struct online_char_data> data = util::umap_find( char_get_onlinedb(), aid );
-
-			if( data == nullptr ){
-				data = std::make_shared<struct online_char_data>( aid );
-				char_get_onlinedb()[aid] = data;
-			}
-
-			data->char_id = char_data->char_id;
-			data->server = map_id; //Update server where char is.
-
-			//Reply with an ack.
-			chmapif_changemapserv_ack(fd,0);
-		} else { //Reply with nak
-			chmapif_changemapserv_ack(fd,1);
-		}
-		RFIFOSKIP( fd, 37 + MAP_NAME_LENGTH_EXT );
-	}
 	return 1;
 }
 
@@ -1052,6 +1065,76 @@ int32 chmapif_parse_keepalive(int32 fd){
 }
 
 /**
+ * The character of an auth request from a map-server is loaded
+ * @param fd: map-server that sent the request
+ * @param id: id of the map-server
+ * @param cd: the character or nullptr if it was not found
+ */
+static void chmapif_auth( int32 fd, int32 id, uint32 account_id, uint32 char_id, uint32 login_id1, unsigned char sex, uint32 ip, bool autotrade, std::shared_ptr<struct mmo_charstatus> cd ){
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return;
+
+	std::shared_ptr<struct auth_node> node = util::umap_find( char_get_authdb(), account_id );
+
+	if( global_core->is_running() && autotrade && cd ){
+		uint16 mmo_charstatus_len = sizeof(struct mmo_charstatus) + 25;
+
+		WFIFOHEAD(fd,mmo_charstatus_len);
+		WFIFOW(fd,0) = 0x2afd;
+		WFIFOW(fd,2) = mmo_charstatus_len;
+		WFIFOL(fd,4) = account_id;
+		WFIFOL(fd,8) = 0;
+		WFIFOL(fd,12) = 0;
+		WFIFOL(fd,16) = 0;
+		WFIFOL(fd,20) = 0;
+		WFIFOB(fd,24) = 0;
+		memcpy( WFIFOP( fd, 25 ), cd.get(), sizeof(struct mmo_charstatus));
+		WFIFOSET(fd, WFIFOW(fd,2));
+
+		char_set_char_online(id, char_id, account_id);
+	} else if( global_core->is_running() &&
+		cd != nullptr &&
+		node != nullptr &&
+		node->account_id == account_id &&
+		node->char_id == char_id &&
+		node->login_id1 == login_id1
+		//&& node->ip == ip
+#if PACKETVER < 20141016
+		&& node->sex == sex
+#endif
+		)
+	{// auth ok
+		uint16 mmo_charstatus_len = sizeof(struct mmo_charstatus) + 25;
+
+		WFIFOHEAD(fd,mmo_charstatus_len);
+		WFIFOW(fd,0) = 0x2afd;
+		WFIFOW(fd,2) = mmo_charstatus_len;
+		WFIFOL(fd,4) = account_id;
+		WFIFOL(fd,8) = node->login_id1;
+		WFIFOL(fd,12) = node->login_id2;
+		WFIFOL(fd,16) = (uint32)node->expiration_time; // FIXME: will wrap to negative after "19-Jan-2038, 03:14:07 AM GMT"
+		WFIFOL(fd,20) = node->group_id;
+		WFIFOB(fd,24) = node->changing_mapservers;
+		memcpy( WFIFOP( fd, 25 ), cd.get(), sizeof( struct mmo_charstatus ) );
+		WFIFOSET(fd, WFIFOW(fd,2));
+
+		// only use the auth once and mark user online
+		char_get_authdb().erase( account_id );
+		char_set_char_online(id, char_id, account_id);
+	} else {// auth failed
+		WFIFOHEAD(fd,19);
+		WFIFOW(fd,0) = 0x2b27;
+		WFIFOL(fd,2) = account_id;
+		WFIFOL(fd,6) = char_id;
+		WFIFOL(fd,10) = login_id1;
+		WFIFOB(fd,14) = sex;
+		WFIFOL(fd,15) = htonl(ip);
+		WFIFOSET(fd,19);
+	}
+}
+
+/**
  * auth request from map-server
  * @param fd: which fd to parse from
  * @return : 0 not enough data received, 1 success
@@ -1065,7 +1148,6 @@ int32 chmapif_parse_reqauth(int32 fd, int32 id){
 		uint32 login_id1;
 		unsigned char sex;
 		uint32 ip;
-		struct mmo_charstatus char_dat;
 		bool autotrade;
 
 		account_id = RFIFOL(fd,2);
@@ -1076,70 +1158,10 @@ int32 chmapif_parse_reqauth(int32 fd, int32 id){
 		autotrade  = RFIFOB(fd,19) != 0;
 		RFIFOSKIP(fd,20);
 
-		std::shared_ptr<struct auth_node> node = util::umap_find( char_get_authdb(), account_id );
-		std::shared_ptr<struct mmo_charstatus> cd = util::umap_find( char_get_chardb(), char_id );
-
-		if( cd == nullptr ){
-			// Really shouldn't happen. (or autotrade)
-			char_mmo_char_fromsql( char_id, &char_dat, true );
-			cd = util::umap_find( char_get_chardb(), char_id );
-		}
-
-		if( global_core->is_running() && autotrade && cd ){
-			uint16 mmo_charstatus_len = sizeof(struct mmo_charstatus) + 25;
-
-			WFIFOHEAD(fd,mmo_charstatus_len);
-			WFIFOW(fd,0) = 0x2afd;
-			WFIFOW(fd,2) = mmo_charstatus_len;
-			WFIFOL(fd,4) = account_id;
-			WFIFOL(fd,8) = 0;
-			WFIFOL(fd,12) = 0;
-			WFIFOL(fd,16) = 0;
-			WFIFOL(fd,20) = 0;
-			WFIFOB(fd,24) = 0;
-			memcpy( WFIFOP( fd, 25 ), cd.get(), sizeof(struct mmo_charstatus));
-			WFIFOSET(fd, WFIFOW(fd,2));
-
-			char_set_char_online(id, char_id, account_id);
-		} else if( global_core->is_running() &&
-			cd != nullptr &&
-			node != nullptr &&
-			node->account_id == account_id &&
-			node->char_id == char_id &&
-			node->login_id1 == login_id1
-			//&& node->ip == ip
-#if PACKETVER < 20141016
-			&& node->sex == sex
-#endif
-			)
-		{// auth ok
-			uint16 mmo_charstatus_len = sizeof(struct mmo_charstatus) + 25;
-
-			WFIFOHEAD(fd,mmo_charstatus_len);
-			WFIFOW(fd,0) = 0x2afd;
-			WFIFOW(fd,2) = mmo_charstatus_len;
-			WFIFOL(fd,4) = account_id;
-			WFIFOL(fd,8) = node->login_id1;
-			WFIFOL(fd,12) = node->login_id2;
-			WFIFOL(fd,16) = (uint32)node->expiration_time; // FIXME: will wrap to negative after "19-Jan-2038, 03:14:07 AM GMT"
-			WFIFOL(fd,20) = node->group_id;
-			WFIFOB(fd,24) = node->changing_mapservers;
-			memcpy( WFIFOP( fd, 25 ), cd.get(), sizeof( struct mmo_charstatus ) );
-			WFIFOSET(fd, WFIFOW(fd,2));
-
-			// only use the auth once and mark user online
-			char_get_authdb().erase( account_id );
-			char_set_char_online(id, char_id, account_id);
-		} else {// auth failed
-			WFIFOHEAD(fd,19);
-			WFIFOW(fd,0) = 0x2b27;
-			WFIFOL(fd,2) = account_id;
-			WFIFOL(fd,6) = char_id;
-			WFIFOL(fd,10) = login_id1;
-			WFIFOB(fd,14) = sex;
-			WFIFOL(fd,15) = htonl(ip);
-			WFIFOSET(fd,19);
-		}
+		// If the character is not in the memory, it has to be loaded (should only happen for autotrade)
+		char_load_for_map( account_id, char_id, [=]( std::shared_ptr<struct mmo_charstatus> cd ){
+			chmapif_auth( fd, id, account_id, char_id, login_id1, sex, ip, autotrade, cd );
+		} );
 	}
 	return 1;
 }

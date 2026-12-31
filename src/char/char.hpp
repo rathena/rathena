@@ -335,7 +335,9 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p);
 bool char_mmo_char_load( Sql* handle, uint32 char_id, struct mmo_charstatus* p, bool load_everything, char& db_sex );
 /// Has to be called in the main thread after a character was loaded
 void char_mmo_char_loaded( struct mmo_charstatus* p, bool load_everything, char db_sex );
-int32 char_mmo_char_fromsql(uint32 char_id, struct mmo_charstatus* p, bool load_everything);
+/// Calls done with the data of the character, which is loaded in a thread if it is not in the memory
+/// done receives nullptr if the character does not exist
+void char_load_for_map( uint32 account_id, uint32 char_id, std::function<void( std::shared_ptr<struct mmo_charstatus> char_data )> done );
 /// Character of the list that is sent to the client
 struct s_char_list_entry{
 	struct mmo_charstatus status;
