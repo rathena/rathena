@@ -17,8 +17,7 @@ void SkillPickyPeck::calculateSkillRatio(const Damage *wd, const block_list *src
 	base_skillratio += 100 + 100 * skill_lv;
 	if (status_get_hp(target) < (status_get_max_hp(target) / 2))
 		base_skillratio *= 2;
-	if (sd && pc_checkskill(sd, SU_SPIRITOFLIFE))
-		base_skillratio += base_skillratio * status_get_hp(src) / status_get_max_hp(src);
+	base_skillratio = base_skillratio * pc_get_spiritoflife_rate(sd) / 100;
 }
 
 void SkillPickyPeck::castendDamageId(block_list *src, block_list *target, uint16 skill_lv, t_tick tick, int32& flag) const {
@@ -39,6 +38,5 @@ void SkillPickyPeckDoubleAttack::calculateSkillRatio(const Damage *wd, const blo
 	base_skillratio += 100 + 100 * skill_lv;
 	if (status_get_hp(target) < (status_get_max_hp(target) / 2))
 		base_skillratio *= 2;
-	if (sd && pc_checkskill(sd, SU_SPIRITOFLIFE))
-		base_skillratio += base_skillratio * status_get_hp(src) / status_get_max_hp(src);
+	base_skillratio = base_skillratio * pc_get_spiritoflife_rate(sd) / 100;
 }

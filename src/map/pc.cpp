@@ -7404,6 +7404,29 @@ uint8 pc_checkskill_summoner( const map_session_data* sd, e_summoner_power_type 
 }
 
 /**
+ * Returns the damage rate that Spirit of Life gives to animal skills, based on the remaining HP
+ * @param sd: Player data, can be nullptr
+ * @return Damage rate (100 = no bonus)
+ */
+int32 pc_get_spiritoflife_rate( const map_session_data* sd ){
+	if( pc_checkskill( sd, SU_SPIRITOFLIFE ) == 0 )
+		return 100;
+
+	const int64 hp_percent = 100 * static_cast<int64>( sd->battle_status.hp ) / sd->battle_status.max_hp;
+
+	if( hp_percent >= 100 )
+		return 220;
+	else if( hp_percent >= 81 )
+		return 190;
+	else if( hp_percent >= 51 )
+		return 160;
+	else if( hp_percent >= 10 )
+		return 130;
+	else
+		return 100;
+}
+
+/**
  * Checks for Imperial Guard's passive skills.
  * @param sd: Player data
  * @param flag:
