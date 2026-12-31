@@ -10,7 +10,9 @@
 #include <cstring>
 #include <ctime>
 #include <memory>
+#include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <common/cbasetypes.hpp>
 #include <common/cli.hpp>
@@ -23,6 +25,7 @@
 #include <common/random.hpp>
 #include <common/showmsg.hpp>
 #include <common/socket.hpp>
+#include <common/sqlthreads.hpp>
 #include <common/strlib.hpp>
 #include <common/timer.hpp>
 #include <common/utilities.hpp>
@@ -118,10 +121,95 @@ void char_set_charselect(uint32 account_id) {
 
 }
 
+// Saves the characters, nullptr if the main loop does it
+static std::unique_ptr<SqlThreads> save_threads;
+// Characters whose last save failed
+static std::unordered_set<uint32> char_save_failed;
+
+/// Returns whether the query uses the table. The names of tables are always quoted.
+static bool char_save_uses( const char* query, const char* table ){
+	size_t len = strlen( table );
+
+	for( const char* found = strstr( query, table ); found != nullptr; found = strstr( found + 1, table ) ){
+		if( found > query && found[-1] == '`' && found[len] == '`' ){
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/// Called with each query of the main thread. A query that uses data of a character has to wait until all earlier saves are finished,
+/// so the main thread never reads old data and is never overwritten by an earlier save.
+static void char_save_guard( const char* query ){
+	if( save_threads == nullptr || !save_threads->busy() ){
+		return;
+	}
+
+	for( const char* table : { schema_config.char_db, schema_config.inventory_db, schema_config.cart_db, schema_config.guild_storage_db,
+		schema_config.skill_db, schema_config.memo_db, schema_config.friend_db, schema_config.hotkey_db, schema_config.mercenary_owner_db } ){
+		if( char_save_uses( query, table ) ){
+			save_threads->wait();
+			return;
+		}
+	}
+
+	for( const auto& storage : interServerDb ){
+		if( char_save_uses( query, storage.second->table ) ){
+			save_threads->wait();
+			return;
+		}
+	}
+}
+
+void char_save_init( const s_sql_login& login ){
+	if( sql_threads <= 0 ){
+		return;
+	}
+
+	// It is only one, so everything is saved in the same order as it was sent by the map-servers.
+	// Otherwise items that were moved could be lost or doubled if the server crashes.
+	save_threads = std::make_unique<SqlThreads>( "save" );
+
+	if( !save_threads->start( 1, login ) ){
+		save_threads = nullptr;
+		return;
+	}
+
+	Sql_SetGuard( sql_handle, char_save_guard );
+}
+
+void char_save_final(){
+	save_threads = nullptr;
+}
+
+void char_save_run( std::function<bool( Sql* handle )> save, std::function<void( bool success )> done ){
+	if( save_threads == nullptr ){
+		done( save( sql_handle ) );
+		return;
+	}
+
+	std::shared_ptr<bool> success = std::make_shared<bool>( false );
+
+	save_threads->run( 0, [save = std::move( save ), success]( Sql* handle ){
+		*success = save( handle );
+	}, [done = std::move( done ), success](){
+		done( *success );
+	} );
+}
+
+/// Changes the online status of characters
+static void char_save_online( std::string query ){
+	if( save_threads != nullptr ){
+		save_threads->query( 0, std::move( query ) );
+	}else if( SQL_ERROR == Sql_QueryStr( sql_handle, query.c_str() ) ){
+		Sql_ShowDebug( sql_handle );
+	}
+}
+
 void char_set_char_online(int32 map_id, uint32 char_id, uint32 account_id) {
 	//Update DB
-	if( SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `online`='1', `last_login`=NOW() WHERE `char_id`='%d' LIMIT 1", schema_config.char_db, char_id) )
-		Sql_ShowDebug(sql_handle);
+	char_save_online( "UPDATE `" + std::string( schema_config.char_db ) + "` SET `online`='1', `last_login`=NOW() WHERE `char_id`='" + std::to_string( char_id ) + "' LIMIT 1" );
 
 	//Check to see for online conflicts
 	std::shared_ptr<struct online_char_data> character = util::umap_find( char_get_onlinedb(), account_id );
@@ -162,8 +250,7 @@ void char_set_char_online(int32 map_id, uint32 char_id, uint32 account_id) {
 void char_set_char_offline(uint32 char_id, uint32 account_id){
 	if ( char_id == -1 )
 	{
-		if( SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `online`='0' WHERE `account_id`='%d'", schema_config.char_db, account_id) )
-			Sql_ShowDebug(sql_handle);
+		char_save_online( "UPDATE `" + std::string( schema_config.char_db ) + "` SET `online`='0' WHERE `account_id`='" + std::to_string( account_id ) + "'" );
 	}
 	else
 	{
@@ -173,8 +260,7 @@ void char_set_char_offline(uint32 char_id, uint32 account_id){
 		if (cp)
 			char_get_chardb().erase( char_id );
 
-		if( SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `online`='0' WHERE `char_id`='%d' LIMIT 1", schema_config.char_db, char_id) )
-			Sql_ShowDebug(sql_handle);
+		char_save_online( "UPDATE `" + std::string( schema_config.char_db ) + "` SET `online`='0' WHERE `char_id`='" + std::to_string( char_id ) + "' LIMIT 1" );
 	}
 
 	std::shared_ptr<struct online_char_data> character = util::umap_find( char_get_onlinedb(), account_id );
@@ -254,23 +340,18 @@ void char_set_all_offline_sql(void){
 		Sql_ShowDebug(sql_handle);
 }
 
-int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
+/// Saves everything that changed.
+/// @param p: Data to save
+/// @param cp: Data that was saved before
+/// @return false if something could not be saved
+static bool char_mmo_char_save( Sql* handle, const struct mmo_charstatus* p, const struct mmo_charstatus* cp ){
+	uint32 char_id = p->char_id;
 	int32 i = 0;
 	int32 count = 0;
 	int32 diff = 0;
 	char save_status[128]; //For displaying save information. [Skotlex]
-	int32 errors = 0; //If there are any errors while saving, "cp" will not be updated at the end.
+	int32 errors = 0; //If there are any errors while saving, everything will be saved again the next time.
 	StringBuf buf;
-
-	if (char_id!=p->char_id) return 0;
-
-	std::shared_ptr<struct mmo_charstatus> cp = util::umap_find( char_get_chardb(), char_id );
-
-	if( cp == nullptr ){
-		cp = std::make_shared<struct mmo_charstatus>();
-		cp->char_id = char_id;
-		char_get_chardb()[cp->char_id] = cp;
-	}
 
 	StringBuf_Init(&buf);
 	memset(save_status, 0, sizeof(save_status));
@@ -302,7 +383,7 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 		(p->spl != cp->spl) || (p->con != cp->con) || (p->crt != cp->crt)
 	)
 	{	//Save status
-		if( SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `base_level`='%d', `job_level`='%d',"
+		if( SQL_ERROR == Sql_Query(handle, "UPDATE `%s` SET `base_level`='%d', `job_level`='%d',"
 			"`base_exp`='%" PRIu64 "', `job_exp`='%" PRIu64 "', `zeny`='%d',"
 			"`max_hp`='%u',`hp`='%u',`max_sp`='%u',`sp`='%u',`status_point`='%d',`skill_point`='%d',"
 			"`str`='%d',`agi`='%d',`vit`='%d',`int`='%d',`dex`='%d',`luk`='%d',"
@@ -330,7 +411,7 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 			p->pow, p->sta, p->wis, p->spl, p->con, p->crt,
 			p->account_id, p->char_id) )
 		{
-			Sql_ShowDebug(sql_handle);
+			Sql_ShowDebug(handle);
 			errors++;
 		} else
 			strcat(save_status, " status");
@@ -348,7 +429,7 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 		(p->disable_showcostumes != cp->disable_showcostumes)
 	)
 	{
-		if( SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `class`='%d',"
+		if( SQL_ERROR == Sql_Query(handle, "UPDATE `%s` SET `class`='%d',"
 			"`hair`='%d', `hair_color`='%d', `clothes_color`='%d', `body`='%d',"
 			"`partner_id`='%u', `father`='%u', `mother`='%u', `child`='%u',"
 			"`karma`='%d',`manner`='%d', `fame`='%d', `inventory_slots`='%hu',"
@@ -361,7 +442,7 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 			p->body_direction, p->disable_call, p->disable_partyinvite, p->disable_showcostumes,
 			p->account_id, p->char_id) )
 		{
-			Sql_ShowDebug(sql_handle);
+			Sql_ShowDebug(handle);
 			errors++;
 		} else
 			strcat(save_status, " status2");
@@ -373,7 +454,7 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 		(p->spear_calls != cp->spear_calls) || (p->spear_faith != cp->spear_faith) ||
 		(p->sword_calls != cp->sword_calls) || (p->sword_faith != cp->sword_faith) )
 	{
-		if (mercenary_owner_tosql(char_id, p))
+		if (mercenary_owner_tosql(handle, char_id, p))
 			strcat(save_status, " mercenary");
 		else
 			errors++;
@@ -385,9 +466,9 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 		char esc_mapname[NAME_LENGTH*2+1];
 
 		//`memo` (`memo_id`,`char_id`,`map`,`x`,`y`)
-		if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.memo_db, p->char_id) )
+		if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.memo_db, p->char_id) )
 		{
-			Sql_ShowDebug(sql_handle);
+			Sql_ShowDebug(handle);
 			errors++;
 		}
 
@@ -399,16 +480,16 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 			if( strcmp( "", p->memo_point[i].map ) != 0 ){
 				if( count )
 					StringBuf_AppendStr(&buf, ",");
-				Sql_EscapeString( sql_handle, esc_mapname, p->memo_point[i].map );
+				Sql_EscapeString( handle, esc_mapname, p->memo_point[i].map );
 				StringBuf_Printf(&buf, "('%d', '%s', '%d', '%d')", char_id, esc_mapname, p->memo_point[i].x, p->memo_point[i].y);
 				++count;
 			}
 		}
 		if( count )
 		{
-			if( SQL_ERROR == Sql_QueryStr(sql_handle, StringBuf_Value(&buf)) )
+			if( SQL_ERROR == Sql_QueryStr(handle, StringBuf_Value(&buf)) )
 			{
-				Sql_ShowDebug(sql_handle);
+				Sql_ShowDebug(handle);
 				errors++;
 			}
 		}
@@ -419,9 +500,9 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 	if( memcmp(p->skill, cp->skill, sizeof(p->skill)) )
 	{
 		//`skill` (`char_id`, `id`, `lv`)
-		if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.skill_db, p->char_id) )
+		if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.skill_db, p->char_id) )
 		{
-			Sql_ShowDebug(sql_handle);
+			Sql_ShowDebug(handle);
 			errors++;
 		}
 
@@ -445,9 +526,9 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 		}
 		if( count )
 		{
-			if( SQL_ERROR == Sql_QueryStr(sql_handle, StringBuf_Value(&buf)) )
+			if( SQL_ERROR == Sql_QueryStr(handle, StringBuf_Value(&buf)) )
 			{
-				Sql_ShowDebug(sql_handle);
+				Sql_ShowDebug(handle);
 				errors++;
 			}
 		}
@@ -466,9 +547,9 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 
 	if(diff == 1)
 	{	//Save friends
-		if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.friend_db, char_id) )
+		if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.friend_db, char_id) )
 		{
-			Sql_ShowDebug(sql_handle);
+			Sql_ShowDebug(handle);
 			errors++;
 		}
 
@@ -486,9 +567,9 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 		}
 		if( count )
 		{
-			if( SQL_ERROR == Sql_QueryStr(sql_handle, StringBuf_Value(&buf)) )
+			if( SQL_ERROR == Sql_QueryStr(handle, StringBuf_Value(&buf)) )
 			{
-				Sql_ShowDebug(sql_handle);
+				Sql_ShowDebug(handle);
 				errors++;
 			}
 		}
@@ -510,9 +591,9 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 		}
 	}
 	if(diff) {
-		if( SQL_ERROR == Sql_QueryStr(sql_handle, StringBuf_Value(&buf)) )
+		if( SQL_ERROR == Sql_QueryStr(handle, StringBuf_Value(&buf)) )
 		{
-			Sql_ShowDebug(sql_handle);
+			Sql_ShowDebug(handle);
 			errors++;
 		} else
 			strcat(save_status, " hotkeys");
@@ -522,17 +603,45 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 	if (save_status[0]!='\0' && charserv_config.save_log)
 		ShowInfo("Saved char %d - %s:%s.\n", char_id, p->name, save_status);
 
-	if( !errors ){
-		memcpy( cp.get(), p, sizeof( struct mmo_charstatus ) );
+	return errors == 0;
+}
+
+int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
+	if (char_id!=p->char_id) return 0;
+
+	std::shared_ptr<struct mmo_charstatus> cp = util::umap_find( char_get_chardb(), char_id );
+
+	if( cp == nullptr ){
+		cp = std::make_shared<struct mmo_charstatus>();
+		cp->char_id = char_id;
+		char_get_chardb()[cp->char_id] = cp;
 	}
+
+	std::shared_ptr<struct mmo_charstatus> data = std::make_shared<struct mmo_charstatus>( *p );
+	std::shared_ptr<struct mmo_charstatus> saved = std::make_shared<struct mmo_charstatus>( *cp );
+
+	if( char_save_failed.erase( char_id ) > 0 ){
+		// It is not known what is in the database, everything is different from this
+		memset( static_cast<void*>( saved.get() ), 0xff, sizeof( struct mmo_charstatus ) );
+	}
+
+	memcpy( cp.get(), p, sizeof( struct mmo_charstatus ) );
+
+	char_save_run( [data, saved]( Sql* handle ){
+		return char_mmo_char_save( handle, data.get(), saved.get() );
+	}, [char_id]( bool success ){
+		if( !success ){
+			char_save_failed.insert( char_id );
+		}
+	} );
 
 	return 0;
 }
 
 /// Saves an array of 'item' entries into the specified table.
-int32 char_memitemdata_to_sql(const struct item items[], int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id) {
+int32 char_memitemdata_to_sql(Sql* handle, const struct item items[], int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id) {
 	StringBuf buf;
-	SqlStmt stmt{ *sql_handle };
+	SqlStmt stmt{ *handle };
 	int32 i, j, offset = 0, errors = 0;
 	const char *tablename, *selectoption, *printname;
 	struct item item; // temp storage variable
@@ -675,9 +784,9 @@ int32 char_memitemdata_to_sql(const struct item items[], int32 max, int32 id, en
 					}
 					StringBuf_Printf(&buf, " WHERE `id`='%d' LIMIT 1", item.id);
 
-					if( SQL_ERROR == Sql_QueryStr(sql_handle, StringBuf_Value(&buf)) )
+					if( SQL_ERROR == Sql_QueryStr(handle, StringBuf_Value(&buf)) )
 					{
-						Sql_ShowDebug(sql_handle);
+						Sql_ShowDebug(handle);
 						errors++;
 					}
 				}
@@ -688,9 +797,9 @@ int32 char_memitemdata_to_sql(const struct item items[], int32 max, int32 id, en
 		}
 		if( !found )
 		{// Item not present in inventory, remove it.
-			if( SQL_ERROR == Sql_Query(sql_handle, "DELETE from `%s` where `id`='%d' LIMIT 1", tablename, item.id) )
+			if( SQL_ERROR == Sql_Query(handle, "DELETE from `%s` where `id`='%d' LIMIT 1", tablename, item.id) )
 			{
-				Sql_ShowDebug(sql_handle);
+				Sql_ShowDebug(handle);
 				errors++;
 			}
 		}
@@ -736,9 +845,9 @@ int32 char_memitemdata_to_sql(const struct item items[], int32 max, int32 id, en
 		StringBuf_AppendStr(&buf, ")");
 	}
 
-	if( found && SQL_ERROR == Sql_QueryStr(sql_handle, StringBuf_Value(&buf)) )
+	if( found && SQL_ERROR == Sql_QueryStr(handle, StringBuf_Value(&buf)) )
 	{
-		Sql_ShowDebug(sql_handle);
+		Sql_ShowDebug(handle);
 		errors++;
 	}
 
@@ -3151,6 +3260,7 @@ void CharacterServer::finalize(){
 	char_set_all_offline(-1);
 	char_set_all_offline_sql();
 
+	char_save_final();
 	inter_final();
 
 	flush_fifos();

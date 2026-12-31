@@ -1007,6 +1007,7 @@ int32 inter_init_sql(const char *file)
 	}
 
 	interServerDb.load();
+	char_save_init( { char_server_ip, static_cast<uint16>( char_server_port ), char_server_id, char_server_pw, char_server_db, default_codepage } );
 	inter_guild_sql_init();
 	inter_storage_sql_init();
 	inter_party_sql_init();

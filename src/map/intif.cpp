@@ -3588,8 +3588,25 @@ static void intif_parse_StorageSaved(int32 fd)
 			default:
 				break;
 		}
-	} else
+	} else {
+		map_session_data* sd = map_id2sd( RFIFOL( fd, 2 ) );
+
+		// All map-servers get this
+		if( sd == nullptr ){
+			return;
+		}
+
 		ShowError("Failed to save inventory/cart/storage data (AID: %d, type: %d).\n", RFIFOL(fd, 2), RFIFOB(fd, 7));
+
+		if( RFIFOB( fd, 7 ) == TABLE_STORAGE ){
+			struct s_storage* stor = RFIFOB( fd, 8 ) ? &sd->premiumStorage : &sd->storage;
+
+			// Save it again the next time
+			if( stor->stor_id == RFIFOB( fd, 8 ) ){
+				stor->dirty = true;
+			}
+		}
+	}
 }
 
 /**

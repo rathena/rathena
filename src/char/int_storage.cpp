@@ -4,6 +4,8 @@
 #pragma warning(disable:4800) //forcing value to bool
 #include "int_storage.hpp"
 
+#include <memory>
+
 #include <cstdlib>
 #include <cstring>
 
@@ -24,9 +26,9 @@
  * @param p: Inventory entries
  * @return 0 if success, or error count
  */
-int32 inventory_tosql(uint32 char_id, struct s_storage* p)
+int32 inventory_tosql(Sql* handle, uint32 char_id, const struct s_storage* p)
 {
-	return char_memitemdata_to_sql(p->u.items_inventory, MAX_INVENTORY, char_id, TABLE_INVENTORY, p->stor_id);
+	return char_memitemdata_to_sql(handle, p->u.items_inventory, MAX_INVENTORY, char_id, TABLE_INVENTORY, p->stor_id);
 }
 
 /**
@@ -35,9 +37,9 @@ int32 inventory_tosql(uint32 char_id, struct s_storage* p)
  * @param p: Storage entries
  * @return 0 if success, or error count
  */
-int32 storage_tosql(uint32 account_id, struct s_storage* p)
+int32 storage_tosql(Sql* handle, uint32 account_id, const struct s_storage* p)
 {
-	return char_memitemdata_to_sql(p->u.items_storage, MAX_STORAGE, account_id, TABLE_STORAGE, p->stor_id);
+	return char_memitemdata_to_sql(handle, p->u.items_storage, MAX_STORAGE, account_id, TABLE_STORAGE, p->stor_id);
 }
 
 /**
@@ -46,9 +48,9 @@ int32 storage_tosql(uint32 account_id, struct s_storage* p)
  * @param p: Cart entries
  * @return 0 if success, or error count
  */
-int32 cart_tosql(uint32 char_id, struct s_storage* p)
+int32 cart_tosql(Sql* handle, uint32 char_id, const struct s_storage* p)
 {
-	return char_memitemdata_to_sql(p->u.items_cart, MAX_CART, char_id, TABLE_CART, p->stor_id);
+	return char_memitemdata_to_sql(handle, p->u.items_cart, MAX_CART, char_id, TABLE_CART, p->stor_id);
 }
 
 /**
@@ -94,7 +96,14 @@ bool storage_fromsql(uint32 account_id, struct s_storage* p)
 bool guild_storage_tosql(int32 guild_id, struct s_storage* p)
 {
 	//ShowInfo("Guild Storage has been saved (GID: %d)\n", guild_id);
-	return char_memitemdata_to_sql(p->u.items_guild, inter_guild_storagemax(guild_id), guild_id, TABLE_GUILD_STORAGE, p->stor_id);
+	std::shared_ptr<struct s_storage> stor = std::make_shared<struct s_storage>( *p );
+	int32 max = inter_guild_storagemax(guild_id);
+
+	char_save_run( [stor, guild_id, max]( Sql* handle ){
+		return char_memitemdata_to_sql(handle, stor->u.items_guild, max, guild_id, TABLE_GUILD_STORAGE, stor->stor_id) == 0;
+	}, []( bool success ){} );
+
+	return true;
 }
 
 /**
@@ -489,32 +498,48 @@ bool mapif_parse_StorageLoad(int32 fd) {
  */
 bool mapif_parse_StorageSave(int32 fd) {
 	int32 aid, cid, type;
-	struct s_storage stor;
-	bool res = false;
 
 	type = RFIFOB(fd, 4);
 	aid = RFIFOL(fd, 5);
 	cid = RFIFOL(fd, 9);
-	
-	memset(&stor, 0, sizeof(struct s_storage));
-	memcpy(&stor, RFIFOP(fd, 13), sizeof(struct s_storage));
+
+	if( type != TABLE_INVENTORY && type != TABLE_STORAGE && type != TABLE_CART ){
+		mapif_storage_saved(fd, aid, cid, false, type, 0);
+		return true;
+	}
+
+	std::shared_ptr<struct s_storage> stor = std::make_shared<struct s_storage>();
+
+	memcpy(stor.get(), RFIFOP(fd, 13), sizeof(struct s_storage));
+
+	uint8 stor_id = stor->stor_id;
+
+	// If the map-server asks for the data now, it already gets the saved one
+	mapif_storage_saved(fd, aid, cid, true, type, stor_id);
 
 	//ShowInfo("Saving storage data for AID=%d.\n", aid);
-	switch(type){
-		case TABLE_INVENTORY:
-			res = inventory_tosql(cid, &stor) == 0;
-			break;
-		case TABLE_STORAGE:
-			res = storage_tosql(aid, &stor) == 0;
-			break;
-		case TABLE_CART:
-			res = cart_tosql(cid, &stor) == 0;
-			break;
-		default:
-			res = false;
-			break;
-	}
-	mapif_storage_saved(fd, aid, cid, res, type, stor.stor_id);
+	char_save_run( [stor, type, aid, cid]( Sql* handle ){
+		switch(type){
+			case TABLE_INVENTORY:
+				return inventory_tosql(handle, cid, stor.get()) == 0;
+			case TABLE_STORAGE:
+				return storage_tosql(handle, aid, stor.get()) == 0;
+			default:
+				return cart_tosql(handle, cid, stor.get()) == 0;
+		}
+	}, [type, aid, cid, stor_id]( bool success ){
+		if( success ){
+			return;
+		}
+
+		// The map-server of the player has to save it again
+		for( const auto& server : map_server ){
+			if( session_isValid( server.fd ) ){
+				mapif_storage_saved(server.fd, aid, cid, false, type, stor_id);
+			}
+		}
+	} );
+
 	return true;
 }
 
