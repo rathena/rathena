@@ -97,7 +97,7 @@ int32 intif_mercenary_save(struct s_mercenary *merc);
 
 // MAIL SYSTEM
 int32 intif_Mail_requestinbox(uint32 char_id, unsigned char flag, enum mail_inbox_type type);
-int32 intif_Mail_read(int32 mail_id);
+int32 intif_Mail_read( uint32 char_id, int32 mail_id );
 bool intif_mail_getattach( map_session_data* sd, struct mail_message *msg, enum mail_attachment_type type );
 int32 intif_Mail_delete(uint32 char_id, int32 mail_id);
 int32 intif_Mail_return(uint32 char_id, int32 mail_id);

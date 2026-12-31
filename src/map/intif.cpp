@@ -2377,15 +2377,16 @@ int32 intif_parse_Mail_inboxreceived(int32 fd)
  * @param mail_id : mail reed
  * @return 0=error, 1=msg sent
  */
-int32 intif_Mail_read(int32 mail_id)
+int32 intif_Mail_read( uint32 char_id, int32 mail_id )
 {
 	if (CheckForCharServer())
 		return 0;
 
-	WFIFOHEAD(inter_fd,6);
+	WFIFOHEAD(inter_fd,10);
 	WFIFOW(inter_fd,0) = 0x3049;
 	WFIFOL(inter_fd,2) = mail_id;
-	WFIFOSET(inter_fd,6);
+	WFIFOL(inter_fd,6) = char_id;
+	WFIFOSET(inter_fd,10);
 
 	return 1;
 }

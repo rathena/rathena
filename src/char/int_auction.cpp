@@ -28,7 +28,6 @@ using namespace rathena;
 // int32 auction_id -> struct auction_data*
 static std::unordered_map<uint32, std::shared_ptr<struct auction_data>> auction_db;
 
-void auction_delete( std::shared_ptr<struct auction_data> auction );
 TIMER_FUNC(auction_end_timer);
 
 int32 auction_count(uint32 char_id, bool buy)
@@ -46,45 +45,83 @@ int32 auction_count(uint32 char_id, bool buy)
 	return i;
 }
 
-void auction_save( std::shared_ptr<struct auction_data> auction ){
+/// Runs in a thread
+static bool auction_tosql( Sql* handle, struct auction_data auction ){
 	int32 j;
 	StringBuf buf;
-	SqlStmt stmt{ *sql_handle };
-
-	if( !auction )
-		return;
+	SqlStmt stmt{ *handle };
 
 	StringBuf_Init(&buf);
 	StringBuf_Printf(&buf, "UPDATE `%s` SET `seller_id` = '%d', `seller_name` = ?, `buyer_id` = '%d', `buyer_name` = ?, `price` = '%d', `buynow` = '%d', `hours` = '%d', `timestamp` = '%lu', `nameid` = '%u', `item_name` = ?, `type` = '%d', `refine` = '%d', `attribute` = '%d', `enchantgrade` ='%d'",
-		schema_config.auction_db, auction->seller_id, auction->buyer_id, auction->price, auction->buynow, auction->hours, (unsigned long)auction->timestamp, auction->item.nameid, auction->type, auction->item.refine, auction->item.attribute, auction->item.enchantgrade);
+		schema_config.auction_db, auction.seller_id, auction.buyer_id, auction.price, auction.buynow, auction.hours, (unsigned long)auction.timestamp, auction.item.nameid, auction.type, auction.item.refine, auction.item.attribute, auction.item.enchantgrade);
 	for( j = 0; j < MAX_SLOTS; j++ )
-		StringBuf_Printf(&buf, ", `card%d` = '%u'", j, auction->item.card[j]);
+		StringBuf_Printf(&buf, ", `card%d` = '%u'", j, auction.item.card[j]);
 	for (j = 0; j < MAX_ITEM_RDM_OPT; j++) {
-		StringBuf_Printf(&buf, ", `option_id%d` = '%d'", j, auction->item.option[j].id);
-		StringBuf_Printf(&buf, ", `option_val%d` = '%d'", j, auction->item.option[j].value);
-		StringBuf_Printf(&buf, ", `option_parm%d` = '%d'", j, auction->item.option[j].param);
+		StringBuf_Printf(&buf, ", `option_id%d` = '%d'", j, auction.item.option[j].id);
+		StringBuf_Printf(&buf, ", `option_val%d` = '%d'", j, auction.item.option[j].value);
+		StringBuf_Printf(&buf, ", `option_parm%d` = '%d'", j, auction.item.option[j].param);
 	}
-	StringBuf_Printf(&buf, " WHERE `auction_id` = '%d'", auction->auction_id);
+	StringBuf_Printf(&buf, " WHERE `auction_id` = '%d'", auction.auction_id);
 
 	if( SQL_SUCCESS != stmt.PrepareStr(StringBuf_Value(&buf))
-	||  SQL_SUCCESS != stmt.BindParam(0, SQLDT_STRING, auction->seller_name, strnlen(auction->seller_name, NAME_LENGTH))
-	||  SQL_SUCCESS != stmt.BindParam(1, SQLDT_STRING, auction->buyer_name, strnlen(auction->buyer_name, NAME_LENGTH))
-	||  SQL_SUCCESS != stmt.BindParam(2, SQLDT_STRING, auction->item_name, strnlen(auction->item_name, ITEM_NAME_LENGTH))
+	||  SQL_SUCCESS != stmt.BindParam(0, SQLDT_STRING, auction.seller_name, strnlen(auction.seller_name, NAME_LENGTH))
+	||  SQL_SUCCESS != stmt.BindParam(1, SQLDT_STRING, auction.buyer_name, strnlen(auction.buyer_name, NAME_LENGTH))
+	||  SQL_SUCCESS != stmt.BindParam(2, SQLDT_STRING, auction.item_name, strnlen(auction.item_name, ITEM_NAME_LENGTH))
 	||  SQL_SUCCESS != stmt.Execute() )
 	{
 		SqlStmt_ShowDebug(stmt);
+		return false;
 	}
+
+	return true;
 }
 
-uint32 auction_create( std::shared_ptr<struct auction_data> auction ){
+/// Runs in a thread
+static bool auction_delete_sql( Sql* handle, uint32 auction_id ){
+	if( SQL_ERROR == Sql_Query( handle, "DELETE FROM `%s` WHERE `auction_id` = '%d'", schema_config.auction_db, auction_id ) ){
+		Sql_ShowDebug( handle );
+		return false;
+	}
+
+	return true;
+}
+
+/// Changes an auction in the database and sends mails, both completely or not at all
+/// @param done: Runs in the main thread afterwards
+static void auction_run( uint32 auction_id, SqlThreads::save_func change, std::vector<struct mail_message> mails, std::function<void()> done = nullptr ){
+	std::shared_ptr<std::vector<struct mail_message>> data = std::make_shared<std::vector<struct mail_message>>( std::move( mails ) );
+
+	char_save_run( auction_id, [data, change = std::move( change )]( Sql* handle ){
+		return char_save_transaction( handle, [&](){
+			for( struct mail_message& msg : *data ){
+				if( !mail_savemessage( handle, msg ) ){
+					return false;
+				}
+			}
+
+			return change( handle );
+		} );
+	}, [data, auction_id, done = std::move( done )]( bool success ){
+		if( success ){
+			for( const struct mail_message& msg : *data ){
+				mapif_Mail_new( &msg );
+			}
+		}else{
+			ShowError( "Failed to save the auction %u.\n", auction_id );
+		}
+
+		if( done != nullptr ){
+			done();
+		}
+	} );
+}
+
+/// Runs in a thread
+/// @return the id of the auction or 0
+static uint32 auction_create( Sql* handle, struct auction_data auction ){
 	int32 j;
 	StringBuf buf;
-	SqlStmt stmt{ *sql_handle };
-
-	if( !auction )
-		return false;
-
-	auction->timestamp = time(nullptr) + (auction->hours * 3600);
+	SqlStmt stmt{ *handle };
 
 	StringBuf_Init(&buf);
 	StringBuf_Printf(&buf, "INSERT INTO `%s` (`seller_id`,`seller_name`,`buyer_id`,`buyer_name`,`price`,`buynow`,`hours`,`timestamp`,`nameid`,`item_name`,`type`,`refine`,`attribute`,`unique_id`,`enchantgrade`", schema_config.auction_db);
@@ -96,41 +133,27 @@ uint32 auction_create( std::shared_ptr<struct auction_data> auction ){
 		StringBuf_Printf(&buf, ", `option_parm%d`", j);
 	}
 	StringBuf_Printf(&buf, ") VALUES ('%d',?,'%d',?,'%d','%d','%d','%lu','%u',?,'%d','%d','%d','%" PRIu64 "','%d'",
-		auction->seller_id, auction->buyer_id, auction->price, auction->buynow, auction->hours, (unsigned long)auction->timestamp, auction->item.nameid, auction->type, auction->item.refine, auction->item.attribute, auction->item.unique_id, auction->item.enchantgrade);
+		auction.seller_id, auction.buyer_id, auction.price, auction.buynow, auction.hours, (unsigned long)auction.timestamp, auction.item.nameid, auction.type, auction.item.refine, auction.item.attribute, auction.item.unique_id, auction.item.enchantgrade);
 	for( j = 0; j < MAX_SLOTS; j++ )	
-		StringBuf_Printf(&buf, ",'%u'", auction->item.card[j]);
+		StringBuf_Printf(&buf, ",'%u'", auction.item.card[j]);
 	for (j = 0; j < MAX_ITEM_RDM_OPT; ++j) {
-		StringBuf_Printf(&buf, ", '%d'", auction->item.option[j].id);
-		StringBuf_Printf(&buf, ", '%d'", auction->item.option[j].value);
-		StringBuf_Printf(&buf, ", '%d'", auction->item.option[j].param);
+		StringBuf_Printf(&buf, ", '%d'", auction.item.option[j].id);
+		StringBuf_Printf(&buf, ", '%d'", auction.item.option[j].value);
+		StringBuf_Printf(&buf, ", '%d'", auction.item.option[j].param);
 	}
 	StringBuf_AppendStr(&buf, ")");
 
 	if( SQL_SUCCESS != stmt.PrepareStr(StringBuf_Value(&buf))
-	||  SQL_SUCCESS != stmt.BindParam(0, SQLDT_STRING, auction->seller_name, strnlen(auction->seller_name, NAME_LENGTH))
-	||  SQL_SUCCESS != stmt.BindParam(1, SQLDT_STRING, auction->buyer_name, strnlen(auction->buyer_name, NAME_LENGTH))
-	||  SQL_SUCCESS != stmt.BindParam(2, SQLDT_STRING, auction->item_name, strnlen(auction->item_name, ITEM_NAME_LENGTH))
+	||  SQL_SUCCESS != stmt.BindParam(0, SQLDT_STRING, auction.seller_name, strnlen(auction.seller_name, NAME_LENGTH))
+	||  SQL_SUCCESS != stmt.BindParam(1, SQLDT_STRING, auction.buyer_name, strnlen(auction.buyer_name, NAME_LENGTH))
+	||  SQL_SUCCESS != stmt.BindParam(2, SQLDT_STRING, auction.item_name, strnlen(auction.item_name, ITEM_NAME_LENGTH))
 	||  SQL_SUCCESS != stmt.Execute() )
 	{
 		SqlStmt_ShowDebug(stmt);
-		auction->auction_id = 0;
-	}
-	else
-	{
-		t_tick tick = auction->hours * 3600000;
-
-		auction->item.amount = 1;
-		auction->item.identify = 1;
-		auction->item.expire_time = 0;
-
-		auction->auction_id = (uint32)stmt.LastInsertId();
-		auction->auction_end_timer = add_timer( gettick() + tick , auction_end_timer, auction->auction_id, 0);
-		ShowInfo("New Auction %u | time left %" PRtf " ms | By %s.\n", auction->auction_id, tick, auction->seller_name);
-
-		auction_db[auction->auction_id] = auction;
+		return 0;
 	}
 
-	return auction->auction_id;
+	return (uint32)stmt.LastInsertId();
 }
 
 void mapif_Auction_message(uint32 char_id, unsigned char result)
@@ -143,38 +166,50 @@ void mapif_Auction_message(uint32 char_id, unsigned char result)
 	chmapif_sendall(buf,7);
 }
 
-TIMER_FUNC(auction_end_timer){
-	std::shared_ptr<struct auction_data> auction = util::umap_find( auction_db, static_cast<uint32>( id ) );
-
-	if( auction != nullptr ){
-		if( auction->buyer_id )
-		{
-			mail_sendmail(0, msg_txt(200), auction->buyer_id, auction->buyer_name, msg_txt(201), msg_txt(202), 0, &auction->item, 1);
-			mapif_Auction_message(auction->buyer_id, 6); // You have won the auction
-			mail_sendmail(0, msg_txt(200), auction->seller_id, auction->seller_name, msg_txt(201), msg_txt(203), auction->price, nullptr, 0);
-		}
-		else
-			mail_sendmail(0, msg_txt(200), auction->seller_id, auction->seller_name, msg_txt(201), msg_txt(204), 0, &auction->item, 1);
-
-		ShowInfo("Auction End: id %u.\n", auction->auction_id);
-
-		auction->auction_end_timer = INVALID_TIMER;
-		auction_delete(auction);
-	}
-
-	return 0;
-}
-
-void auction_delete( std::shared_ptr<struct auction_data> auction ){
+/// Removes an auction that is over
+/// @param mails: Mails for the players
+static void auction_delete( std::shared_ptr<struct auction_data> auction, std::vector<struct mail_message> mails, std::function<void()> done = nullptr ){
 	uint32 auction_id = auction->auction_id;
-
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `auction_id` = '%d'", schema_config.auction_db, auction_id) )
-		Sql_ShowDebug(sql_handle);
 
 	if( auction->auction_end_timer != INVALID_TIMER )
 		delete_timer(auction->auction_end_timer, auction_end_timer);
 
 	auction_db.erase( auction_id );
+
+	auction_run( auction_id, [auction_id]( Sql* handle ){
+		return auction_delete_sql( handle, auction_id );
+	}, std::move( mails ), std::move( done ) );
+}
+
+/// Mail of the auction house to the seller
+static struct mail_message auction_mail_seller( const struct auction_data& auction, int32 text, int32 zeny, const struct item* item ){
+	return mail_create( 0, msg_txt(200), auction.seller_id, auction.seller_name, msg_txt(201), msg_txt(text), zeny, item, item != nullptr ? 1 : 0 );
+}
+
+/// Mail of the auction house to the buyer
+static struct mail_message auction_mail_buyer( const struct auction_data& auction, int32 text, int32 zeny, const struct item* item ){
+	return mail_create( 0, msg_txt(200), auction.buyer_id, auction.buyer_name, msg_txt(201), msg_txt(text), zeny, item, item != nullptr ? 1 : 0 );
+}
+
+TIMER_FUNC(auction_end_timer){
+	std::shared_ptr<struct auction_data> auction = util::umap_find( auction_db, static_cast<uint32>( id ) );
+
+	if( auction != nullptr ){
+		ShowInfo("Auction End: id %u.\n", auction->auction_id);
+
+		auction->auction_end_timer = INVALID_TIMER;
+
+		if( auction->buyer_id )
+		{
+			auction_delete( auction, { auction_mail_buyer( *auction, 202, 0, &auction->item ), auction_mail_seller( *auction, 203, auction->price, nullptr ) }, [auction](){
+				mapif_Auction_message(auction->buyer_id, 6); // You have won the auction
+			} );
+		}
+		else
+			auction_delete( auction, { auction_mail_seller( *auction, 204, 0, &auction->item ) } );
+	}
+
+	return 0;
 }
 
 void inter_auctions_fromsql(void)
@@ -316,6 +351,10 @@ void mapif_Auction_register(int32 fd, struct auction_data *auction)
 {
 	int32 len = sizeof(struct auction_data) + 4;
 
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return;
+
 	WFIFOHEAD(fd,len);
 	WFIFOW(fd,0) = 0x3851;
 	WFIFOW(fd,2) = len;
@@ -328,23 +367,48 @@ void mapif_parse_Auction_register(int32 fd)
 	if( RFIFOW(fd,2) != sizeof(struct auction_data) + 4 )
 		return;
 
-	struct auction_data* auction = reinterpret_cast<struct auction_data*>( RFIFOP( fd, 4 ) );
+	std::shared_ptr<struct auction_data> auction = std::make_shared<struct auction_data>();
 
-	if( auction_count( auction->seller_id, false ) < 5 ){
-		std::shared_ptr<struct auction_data> auction2 = std::make_shared<struct auction_data>();
+	memcpy( auction.get(), RFIFOP( fd, 4 ), sizeof( struct auction_data ) );
 
-		memcpy( auction2.get(), auction, sizeof( struct auction_data ) );
-
-		auction2->auction_id = auction_create( auction2 );
-
-		auction = auction2.get();
+	if( auction_count( auction->seller_id, false ) >= 5 ){
+		mapif_Auction_register( fd, auction.get() );
+		return;
 	}
 
-	mapif_Auction_register( fd, auction );
+	auction->timestamp = time(nullptr) + (auction->hours * 3600);
+
+	std::shared_ptr<uint32> auction_id = std::make_shared<uint32>( 0 );
+
+	char_save_run_char( auction->seller_id, [auction_id, data = *auction]( Sql* handle ){
+		*auction_id = auction_create( handle, data );
+
+		return *auction_id != 0;
+	}, [auction_id, auction, fd]( bool success ){
+		auction->auction_id = success ? *auction_id : 0;
+
+		if( auction->auction_id != 0 ){
+			t_tick tick = auction->hours * 3600000;
+
+			auction->item.amount = 1;
+			auction->item.identify = 1;
+			auction->item.expire_time = 0;
+			auction->auction_end_timer = add_timer( gettick() + tick , auction_end_timer, auction->auction_id, 0);
+			ShowInfo("New Auction %u | time left %" PRtf " ms | By %s.\n", auction->auction_id, tick, auction->seller_name);
+
+			auction_db[auction->auction_id] = auction;
+		}
+
+		mapif_Auction_register( fd, auction.get() );
+	} );
 }
 
 void mapif_Auction_cancel(int32 fd, uint32 char_id, unsigned char result)
 {
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return;
+
 	WFIFOHEAD(fd,7);
 	WFIFOW(fd,0) = 0x3852;
 	WFIFOL(fd,2) = char_id;
@@ -375,14 +439,17 @@ void mapif_parse_Auction_cancel(int32 fd)
 		return;
 	}
 
-	mail_sendmail(0, msg_txt(200), auction->seller_id, auction->seller_name, msg_txt(201), msg_txt(205), 0, &auction->item, 1);
-	auction_delete(auction);
-
-	mapif_Auction_cancel(fd, char_id, 0); // The auction has been canceled
+	auction_delete( auction, { auction_mail_seller( *auction, 205, 0, &auction->item ) }, [fd, char_id](){
+		mapif_Auction_cancel(fd, char_id, 0); // The auction has been canceled
+	} );
 }
 
 void mapif_Auction_close(int32 fd, uint32 char_id, unsigned char result)
 {
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return;
+
 	WFIFOHEAD(fd,7);
 	WFIFOW(fd,0) = 0x3853;
 	WFIFOL(fd,2) = char_id;
@@ -412,18 +479,19 @@ void mapif_parse_Auction_close(int32 fd)
 		return;
 	}
 
-	// Send Money to Seller
-	mail_sendmail(0, msg_txt(200), auction->seller_id, auction->seller_name, msg_txt(201), msg_txt(206), auction->price, nullptr, 0);
-	// Send Item to Buyer
-	mail_sendmail(0, msg_txt(200), auction->buyer_id, auction->buyer_name, msg_txt(201), msg_txt(207), 0, &auction->item, 1);
-	mapif_Auction_message(auction->buyer_id, 6); // You have won the auction
-	auction_delete(auction);
-
-	mapif_Auction_close(fd, char_id, 0); // You have ended the auction
+	// Send Item to Buyer and Money to Seller
+	auction_delete( auction, { auction_mail_seller( *auction, 206, auction->price, nullptr ), auction_mail_buyer( *auction, 207, 0, &auction->item ) }, [fd, char_id, auction](){
+		mapif_Auction_message(auction->buyer_id, 6); // You have won the auction
+		mapif_Auction_close(fd, char_id, 0); // You have ended the auction
+	} );
 }
 
 void mapif_Auction_bid(int32 fd, uint32 char_id, int32 bid, unsigned char result)
 {
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return;
+
 	WFIFOHEAD(fd,11);
 	WFIFOW(fd,0) = 0x3855;
 	WFIFOL(fd,2) = char_id;
@@ -449,15 +517,18 @@ void mapif_parse_Auction_bid(int32 fd)
 		return;
 	}
 
+	std::vector<struct mail_message> mails;
+	uint32 loser_id = 0;
+
 	if( auction->buyer_id > 0 )
 	{ // Send Money back to the previous Buyer
 		if( auction->buyer_id != char_id )
 		{
-			mail_sendmail(0, msg_txt(200), auction->buyer_id, auction->buyer_name, msg_txt(201), msg_txt(208), auction->price, nullptr, 0);
-			mapif_Auction_message(auction->buyer_id, 7); // You have failed to win the auction
+			mails.push_back( auction_mail_buyer( *auction, 208, auction->price, nullptr ) );
+			loser_id = auction->buyer_id;
 		}
 		else
-			mail_sendmail(0, msg_txt(200), auction->buyer_id, auction->buyer_name, msg_txt(201), msg_txt(209), auction->price, nullptr, 0);
+			mails.push_back( auction_mail_buyer( *auction, 209, auction->price, nullptr ) );
 	}
 
 	auction->buyer_id = char_id;
@@ -466,19 +537,27 @@ void mapif_parse_Auction_bid(int32 fd)
 
 	if( bid >= auction->buynow )
 	{ // Automatic won the auction
-		mapif_Auction_bid(fd, char_id, bid - auction->buynow, 1); // You have successfully bid in the auction
+		mails.push_back( auction_mail_buyer( *auction, 210, 0, &auction->item ) );
+		mails.push_back( auction_mail_seller( *auction, 211, auction->buynow, nullptr ) );
 
-		mail_sendmail(0, msg_txt(200), auction->buyer_id, auction->buyer_name, msg_txt(201), msg_txt(210), 0, &auction->item, 1);
-		mapif_Auction_message(char_id, 6); // You have won the auction
-		mail_sendmail(0, msg_txt(200), auction->seller_id, auction->seller_name, msg_txt(201), msg_txt(211), auction->buynow, nullptr, 0);
+		auction_delete( auction, std::move( mails ), [fd, char_id, loser_id, zeny = bid - auction->buynow](){
+			if( loser_id != 0 )
+				mapif_Auction_message(loser_id, 7); // You have failed to win the auction
 
-		auction_delete(auction);
+			mapif_Auction_bid(fd, char_id, zeny, 1); // You have successfully bid in the auction
+			mapif_Auction_message(char_id, 6); // You have won the auction
+		} );
 		return;
 	}
 
-	auction_save(auction);
+	auction_run( auction_id, [data = *auction]( Sql* handle ){
+		return auction_tosql( handle, data );
+	}, std::move( mails ), [fd, char_id, loser_id](){
+		if( loser_id != 0 )
+			mapif_Auction_message(loser_id, 7); // You have failed to win the auction
 
-	mapif_Auction_bid(fd, char_id, 0, 1); // You have successfully bid in the auction
+		mapif_Auction_bid(fd, char_id, 0, 1); // You have successfully bid in the auction
+	} );
 }
 
 /*==========================================

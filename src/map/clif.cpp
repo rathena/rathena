@@ -16430,7 +16430,7 @@ void clif_Mail_read( map_session_data *sd, int32 mail_id ){
 
 		if (msg->status == MAIL_UNREAD) {
 			msg->status = MAIL_READ;
-			intif_Mail_read(mail_id);
+			intif_Mail_read( sd->status.char_id, mail_id );
 			clif_parse_Mail_refreshinbox(fd, sd);
 
 			sd->mail.inbox.unread--;

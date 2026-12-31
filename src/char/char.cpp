@@ -146,7 +146,7 @@ static std::vector<const char*> char_save_tables(){
 		schema_config.skill_db, schema_config.memo_db, schema_config.friend_db, schema_config.hotkey_db, schema_config.mercenary_owner_db,
 		schema_config.mercenary_db, schema_config.skillcooldown_mercenary_db, schema_config.homunculus_db, schema_config.skill_homunculus_db,
 		schema_config.skillcooldown_homunculus_db, schema_config.elemental_db, schema_config.pet_db, schema_config.char_reg_num_table,
-		schema_config.char_reg_str_table, schema_config.acc_reg_num_table, schema_config.acc_reg_str_table, schema_config.mail_db, schema_config.scdata_db, schema_config.skillcooldown_db, schema_config.bonus_script_db, schema_config.quest_db,
+		schema_config.char_reg_str_table, schema_config.acc_reg_num_table, schema_config.acc_reg_str_table, schema_config.mail_db, schema_config.mail_attachment_db, schema_config.auction_db, schema_config.scdata_db, schema_config.skillcooldown_db, schema_config.bonus_script_db, schema_config.quest_db,
 		schema_config.achievement_table };
 
 	for( const auto& storage : interServerDb ){
