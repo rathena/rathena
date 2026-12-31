@@ -1,0 +1,22 @@
+[Unit]
+Description=rAthena Web-Server
+After=network-online.target mariadb.service mysql.service
+Wants=network-online.target
+PartOf=rathena.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@PATH@
+ExecStart=@PATH@/web-server
+# The servers save everything when they get SIGTERM
+KillSignal=SIGTERM
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+LimitCORE=infinity
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=rathena.target
