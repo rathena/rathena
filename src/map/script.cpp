@@ -18134,6 +18134,9 @@ BUILDIN_FUNC(query_logsql) {
 		return SCRIPT_CMD_FAILURE;
 	}
 
+	// The query has to see everything that was logged before
+	log_threads_wait();
+
 	return buildin_query_sql_sub(st, logmysql_handle);
 }
 

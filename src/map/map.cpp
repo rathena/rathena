@@ -18,6 +18,7 @@
 #include <common/random.hpp>
 #include <common/showmsg.hpp>
 #include <common/socket.hpp> // WFIFO*()
+#include <common/sqlthreads.hpp>
 #include <common/strlib.hpp>
 #include <common/timer.hpp>
 #include <common/utilities.hpp>
@@ -4435,6 +4436,7 @@ int32 map_sql_close(void)
 	if (log_config.sql_logs)
 	{
 		ShowStatus("Close Log DB Connection....\n");
+		log_threads_stop();
 		Sql_Free(logmysql_handle);
 		logmysql_handle = nullptr;
 	}
@@ -4460,6 +4462,8 @@ int32 log_sql_init(void)
 	if( !default_codepage.empty() )
 		if ( SQL_ERROR == Sql_SetEncoding(logmysql_handle, default_codepage.c_str()) )
 			Sql_ShowDebug(logmysql_handle);
+
+	log_threads_start( { log_db_ip, log_db_port, log_db_id, log_db_pw, log_db_db, default_codepage } );
 
 	return 0;
 }
