@@ -5499,7 +5499,7 @@ void status_calc_regen_rate(block_list *bl, struct regen_data *regen, status_cha
 		regen->rate.sp += sc->getSCE(SC_SONGOFMANA)->val3;
 
 	// Multiplies the recovery speed, so it has to be applied after all other bonuses
-	if (sc->getSCE(SC_REGENERATION)) {
+	if (sc->hasSCE(SC_REGENERATION)) {
 		const struct status_change_entry *sce = sc->getSCE(SC_REGENERATION);
 		if (!sce->val4) {
 			regen->rate.hp *= std::max( sce->val2, 1 );

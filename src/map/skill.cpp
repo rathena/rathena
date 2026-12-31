@@ -4480,8 +4480,9 @@ int32 skill_castend_nodamage_id (block_list *src, block_list *bl, uint16 skill_i
 					}
 					if (sp > 0)
 						status_heal(bl, 0, sp, 0);
-				} else
+				} else {
 					sc_start(src,bl,type,100,skill_lv,skill_get_time(skill_id, skill_lv));
+				}
 			}
 		} else if (status_get_guild_id(src)) {
 			clif_skill_nodamage(src,*bl,skill_id,skill_lv);
