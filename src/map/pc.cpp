@@ -7416,12 +7416,14 @@ int32 pc_get_spiritoflife_rate( const map_session_data* sd ){
 
 	if( hp_percent >= 100 )
 		return 220;
-	if( hp_percent > 80 )
+	else if( hp_percent >= 81 )
 		return 190;
-	if( hp_percent > 50 )
+	else if( hp_percent >= 51 )
 		return 160;
-
-	return hp_percent >= 10 ? 130 : 100;
+	else if( hp_percent >= 10 )
+		return 130;
+	else
+		return 100;
 }
 
 /**
