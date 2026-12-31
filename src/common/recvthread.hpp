@@ -4,7 +4,9 @@
 #ifndef RECVTHREAD_HPP
 #define RECVTHREAD_HPP
 
+#include <chrono>
 #include <string>
+#include <unordered_map>
 
 #include "cbasetypes.hpp"
 
@@ -15,6 +17,11 @@
 struct RecvFilterState{
 	bool logged_in = false;
 	uint32 key = 0;	// for the next packet ID, if packets are obfuscated
+
+	// Packets since the start of the current second
+	std::chrono::steady_clock::time_point second;
+	uint32 packets = 0;
+	std::unordered_map<uint16, uint32> packets_by_id;
 };
 
 enum e_recv_action : uint8{
@@ -23,6 +30,14 @@ enum e_recv_action : uint8{
 	RECV_DROP,		// The packet is thrown away
 	RECV_CLOSE		// The connection is closed
 };
+
+/// Maximum number of packets per second that a client can send, 0 = no limit
+extern int32 packet_flood_limit;
+
+/// Counts a packet of the client
+/// @param reason: Receives the most frequent packets if there were too many
+/// @return false if the client sent too many packets
+bool recv_filter_count( RecvFilterState& state, uint16 cmd, std::string& reason );
 
 /// Checks the first packet of the data. It is called by the receive thread, so it can only use its arguments and data that never changes.
 /// @param length: Receives the length of the packet for RECV_PASS and RECV_DROP

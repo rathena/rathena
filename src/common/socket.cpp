@@ -1590,6 +1590,8 @@ int32 socket_config_read(const char* cfgName)
 #ifdef SOCKET_EPOLL
 		else if( !strcmpi( w1, "recv_thread" ) )
 			recv_thread_enabled = config_switch( w2 ) != 0;
+		else if( !strcmpi( w1, "packet_flood_limit" ) )
+			packet_flood_limit = atoi( w2 );
 #endif
 		else if( !strcmpi( w1, "send_threads" ) )
 			send_threads_count = cap_value( atoi( w2 ), 0, 16 );

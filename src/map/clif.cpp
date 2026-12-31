@@ -25714,6 +25714,11 @@ static e_recv_action clif_recv_filter( const uint8* data, size_t size, RecvFilte
 
 	length = packet_len;
 
+	// The client sends these by itself
+	if( packet_db[cmd].func != clif_parse_TickSend && !recv_filter_count( state, cmd, reason ) ){
+		return RECV_CLOSE;
+	}
+
 	if( !state.logged_in ){
 		if( packet_db[cmd].func != clif_parse_WantToConnection ){
 			// Nothing else is handled before the login

@@ -3,9 +3,56 @@
 
 #include "recvthread.hpp"
 
+#include <algorithm>
+#include <cstdio>
+#include <utility>
+#include <vector>
+
+int32 packet_flood_limit = 200;
+
+bool recv_filter_count( RecvFilterState& state, uint16 cmd, std::string& reason ){
+	if( packet_flood_limit <= 0 ){
+		return true;
+	}
+
+	std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+
+	if( now - state.second >= std::chrono::seconds( 1 ) ){
+		state.second = now;
+		state.packets = 0;
+		state.packets_by_id.clear();
+	}
+
+	state.packets++;
+	state.packets_by_id[cmd]++;
+
+	if( state.packets <= static_cast<uint32>( packet_flood_limit ) ){
+		return true;
+	}
+
+	std::vector<std::pair<uint32, uint16>> most;
+
+	for( const auto& entry : state.packets_by_id ){
+		most.push_back( { entry.second, entry.first } );
+	}
+
+	std::sort( most.rbegin(), most.rend() );
+	reason = "more than " + std::to_string( packet_flood_limit ) + " packets in a second";
+
+	for( size_t i = 0; i < most.size() && i < 5; i++ ){
+		char text[32];
+
+		snprintf( text, sizeof( text ), "%s0x%04x x%u", i == 0 ? " (" : ", ", most[i].second, most[i].first );
+		reason += text;
+	}
+
+	reason += ")";
+
+	return false;
+}
+
 #ifdef SOCKET_EPOLL
 
-#include <algorithm>
 #include <cerrno>
 #include <cstring>
 
