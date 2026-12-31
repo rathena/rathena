@@ -120,7 +120,8 @@ static void sig_proc(int32 sn) {
 		if (++is_called > 3)
 			exit(EXIT_SUCCESS);
 		if( global_core != nullptr ){
-			global_core->signal_shutdown();
+			// The signal can interrupt the main thread at any point, for example inside of the memory manager
+			global_core->request_shutdown();
 		}
 		break;
 	case SIGSEGV:
@@ -455,6 +456,10 @@ int32 Core::start( int32 argc, char **argv ){
 		this->set_status( e_core_status::STOPPING );
 	}
 
+	if( this->m_shutdown_requested ){
+		this->handle_shutdown();
+	}
+
 	this->set_status( e_core_status::SERVER_FINALIZING );
 	this->finalize();
 	this->set_status( e_core_status::SERVER_FINALIZED );
@@ -536,6 +541,11 @@ void Core::signal_crash(){
 		this->handle_crash();
 	}
 
+}
+
+void Core::request_shutdown(){
+	this->m_shutdown_requested = true;
+	this->set_status( e_core_status::STOPPING );
 }
 
 void Core::signal_shutdown(){
