@@ -17,6 +17,7 @@
 #include <common/malloc.hpp>
 #include <common/showmsg.hpp>
 #include <common/socket.hpp>
+#include <common/sqlthreads.hpp>
 #include <common/strlib.hpp>
 #include <common/timer.hpp>
 
@@ -45,6 +46,8 @@ InterServerDatabase interServerDb;
 #define WISDATA_TTL (60*1000)	//Wis data Time To Live (60 seconds)
 
 Sql* sql_handle = nullptr;	///Link to mysql db, connection FD
+// Writes the logs to the database, nullptr if the main loop does it
+static std::unique_ptr<SqlThreads> log_threads;
 
 int32 char_server_port = 3306;
 std::string char_server_ip = "127.0.0.1";
@@ -871,6 +874,22 @@ int32 inter_config_read(const char* cfgName)
 }
 
 // Save interlog into sql
+void inter_log_query( const char* format, ... ){
+	StringBuf buf;
+	va_list args;
+
+	StringBuf_Init( &buf );
+	va_start( args, format );
+	StringBuf_Vprintf( &buf, format, args );
+	va_end( args );
+
+	if( log_threads != nullptr ){
+		log_threads->query( 0, StringBuf_Value( &buf ) );
+	}else if( SQL_ERROR == Sql_QueryStr( sql_handle, StringBuf_Value( &buf ) ) ){
+		Sql_ShowDebug( sql_handle );
+	}
+}
+
 int32 inter_log(const char* fmt, ...)
 {
 	char str[255];
@@ -882,8 +901,7 @@ int32 inter_log(const char* fmt, ...)
 	va_end(ap);
 
 	Sql_EscapeStringLen(sql_handle, esc_str, str, strnlen(str, sizeof(str)));
-	if( SQL_ERROR == Sql_Query(sql_handle, "INSERT INTO `%s` (`time`, `log`) VALUES (NOW(),  '%s')", schema_config.interlog_db, esc_str) )
-		Sql_ShowDebug(sql_handle);
+	inter_log_query( "INSERT INTO `%s` (`time`, `log`) VALUES (FROM_UNIXTIME(%" PRId64 "),  '%s')", schema_config.interlog_db, static_cast<int64>( time( nullptr ) ), esc_str );
 
 	return 0;
 }
@@ -980,6 +998,14 @@ int32 inter_init_sql(const char *file)
 			Sql_ShowDebug(sql_handle);
 	}
 
+	if( sql_threads > 0 ){
+		log_threads = std::make_unique<SqlThreads>( "log" );
+
+		if( !log_threads->start( 1, { char_server_ip, static_cast<uint16>( char_server_port ), char_server_id, char_server_pw, char_server_db, default_codepage } ) ){
+			log_threads = nullptr;
+		}
+	}
+
 	interServerDb.load();
 	inter_guild_sql_init();
 	inter_storage_sql_init();
@@ -1013,6 +1039,8 @@ void inter_final(void)
 	inter_clan_final();
 
 	if(geoip_cache) aFree(geoip_cache);
+
+	log_threads = nullptr;
 	
 	return;
 }

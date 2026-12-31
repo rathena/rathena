@@ -1322,10 +1322,9 @@ int32 char_rename_char_sql(struct char_session_data *sd, uint32 char_id)
 	// log change
 	if( charserv_config.log_char )
 	{
-		if( SQL_ERROR == Sql_Query(sql_handle, "INSERT INTO `%s` (`time`, `char_msg`,`account_id`,`char_num`,`name`,`str`,`agi`,`vit`,`int`,`dex`,`luk`,`hair`,`hair_color`)"
-			"VALUES (NOW(), '%s', '%d', '%d', '%s', '0', '0', '0', '0', '0', '0', '0', '0')",
-			schema_config.charlog_db, "change char name", sd->account_id, char_dat.slot, esc_name) )
-			Sql_ShowDebug(sql_handle);
+		inter_log_query( "INSERT INTO `%s` (`time`, `char_msg`,`account_id`,`char_num`,`name`,`str`,`agi`,`vit`,`int`,`dex`,`luk`,`hair`,`hair_color`)"
+			"VALUES (FROM_UNIXTIME(%" PRId64 "), '%s', '%d', '%d', '%s', '0', '0', '0', '0', '0', '0', '0', '0')",
+			schema_config.charlog_db, static_cast<int64>( time( nullptr ) ), "change char name", sd->account_id, char_dat.slot, esc_name );
 	}
 
 	return 0;
@@ -1479,10 +1478,9 @@ int32 char_make_new_char( struct char_session_data* sd, char* name_, int32 str, 
 
 	// validation success, log result
 	if (charserv_config.log_char) {
-		if( SQL_ERROR == Sql_Query(sql_handle, "INSERT INTO `%s` (`time`, `char_msg`,`account_id`,`char_num`,`name`,`str`,`agi`,`vit`,`int`,`dex`,`luk`,`hair`,`hair_color`)"
-			"VALUES (NOW(), '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d')",
-			schema_config.charlog_db, "make new char", sd->account_id, slot, esc_name, str, agi, vit, int_, dex, luk, hair_style, hair_color) )
-			Sql_ShowDebug(sql_handle);
+		inter_log_query( "INSERT INTO `%s` (`time`, `char_msg`,`account_id`,`char_num`,`name`,`str`,`agi`,`vit`,`int`,`dex`,`luk`,`hair`,`hair_color`)"
+			"VALUES (FROM_UNIXTIME(%" PRId64 "), '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d')",
+			schema_config.charlog_db, static_cast<int64>( time( nullptr ) ), "make new char", sd->account_id, slot, esc_name, str, agi, vit, int_, dex, luk, hair_style, hair_color );
 	}
 
 #if PACKETVER >= 20151001
@@ -1723,9 +1721,8 @@ enum e_char_del_response char_delete(struct char_session_data* sd, uint32 char_i
 		Sql_ShowDebug(sql_handle);
 
 	if (charserv_config.log_char) {
-		if( SQL_ERROR == Sql_Query(sql_handle, "INSERT INTO `%s`(`time`, `account_id`,`char_num`,`char_msg`,`name`) VALUES (NOW(), '%d', '%d', 'Deleted char (CID %d)', '%s')",
-			schema_config.charlog_db, account_id, 0, char_id, esc_name) )
-			Sql_ShowDebug(sql_handle);
+		inter_log_query( "INSERT INTO `%s`(`time`, `account_id`,`char_num`,`char_msg`,`name`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%d', '%d', 'Deleted char (CID %d)', '%s')",
+			schema_config.charlog_db, static_cast<int64>( time( nullptr ) ), account_id, 0, char_id, esc_name );
 	}
 
 	/* delete character */

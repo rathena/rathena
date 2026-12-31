@@ -34,6 +34,8 @@ int32 mapif_disconnectplayer(int32 fd, uint32 account_id, uint32 char_id, int32 
 void mapif_accinfo_ack( bool success, int32 map_fd, int32 u_fd, int32 u_aid, int32 account_id, int32 group_id, int32 logincount, int32 state, const char* email, const char* last_ip, const char* lastlogin, const char* birthdate, const char* userid );
 
 int32 inter_log(const char *fmt,...);
+/// Writes a line of a log to the database. The query is constructed as if it was sprintf.
+void inter_log_query( const char* format, ... );
 
 extern uint32 party_share_level;
 

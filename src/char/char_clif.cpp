@@ -973,9 +973,7 @@ bool chclif_parse_select_accessible_map( int32 fd, struct char_session_data& sd 
 
 		Sql_EscapeStringLen( sql_handle, esc_name, char_dat.name, strnlen( char_dat.name, NAME_LENGTH ) );
 
-		if( SQL_ERROR == Sql_Query( sql_handle, "INSERT INTO `%s`(`time`, `account_id`,`char_num`,`name`) VALUES (NOW(), '%d', '%d', '%s')", schema_config.charlog_db, sd.account_id, p->slot, esc_name ) ){
-			Sql_ShowDebug( sql_handle );
-		}
+		inter_log_query( "INSERT INTO `%s`(`time`, `account_id`,`char_num`,`name`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%d', '%d', '%s')", schema_config.charlog_db, static_cast<int64>( time( nullptr ) ), sd.account_id, p->slot, esc_name );
 	}
 
 	ShowInfo( "Selected char: (Account %d: %d - %s)\n", sd.account_id, p->slot, char_dat.name );
@@ -1130,9 +1128,8 @@ bool chclif_parse_charselect( int32 fd, struct char_session_data& sd ){
 		char esc_name[NAME_LENGTH*2+1];
 
 		Sql_EscapeStringLen(sql_handle, esc_name, char_dat.name, strnlen(char_dat.name, NAME_LENGTH));
-		if( SQL_ERROR == Sql_Query(sql_handle, "INSERT INTO `%s`(`time`, `account_id`,`char_num`,`name`) VALUES (NOW(), '%d', '%d', '%s')",
-			schema_config.charlog_db, sd.account_id, slot, esc_name) )
-			Sql_ShowDebug(sql_handle);
+		inter_log_query( "INSERT INTO `%s`(`time`, `account_id`,`char_num`,`name`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%d', '%d', '%s')",
+			schema_config.charlog_db, static_cast<int64>( time( nullptr ) ), sd.account_id, slot, esc_name );
 	}
 	ShowInfo("Selected char: (Account %d: %d - %s)\n", sd.account_id, slot, char_dat.name);
 
