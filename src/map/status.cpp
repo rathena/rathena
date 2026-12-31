@@ -7660,7 +7660,7 @@ static int16 status_calc_flee(block_list *bl, status_change *sc, int32 flee)
 		flee -= sc->getSCE(SC_WATER_BARRIER)->val2;
 	if( sc->getSCE(SC_C_MARKER) )
 		flee -= sc->getSCE(SC_C_MARKER)->val3;
-	if( sc->getSCE(SC_MARSHOFABYSS) )
+	if( sc->hasSCE(SC_MARSHOFABYSS) )
 		flee -= sc->getSCE(SC_MARSHOFABYSS)->val4;
 	if( sc->getSCE(SC_WILD_WALK) != nullptr )
 		flee += sc->getSCE(SC_WILD_WALK)->val3;
