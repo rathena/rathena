@@ -22,7 +22,12 @@
 #include "timer.hpp" // t_tick
 
 #ifndef MAXCONN
-	#define MAXCONN FD_SETSIZE
+	#ifdef SOCKET_EPOLL
+		// epoll is not limited to FD_SETSIZE, which is 1024 on Linux
+		#define MAXCONN 4096
+	#else
+		#define MAXCONN FD_SETSIZE
+	#endif
 #endif
 
 #define FIFOSIZE_SERVERLINK 256*1024

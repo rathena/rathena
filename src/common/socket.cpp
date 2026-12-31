@@ -473,7 +473,13 @@ void flush_fifos(void)
 /*======================================
  *	CORE : Connection functions
  *--------------------------------------*/
-int32 connect_client(int32 listen_fd)
+
+// Maximum number of waiting connections that are accepted at once per listening socket
+#define ACCEPT_MAX 256
+
+/// Accepts one waiting connection.
+/// @return false if there is no further connection to accept
+static bool accept_client(int32 listen_fd)
 {
 	int32 fd;
 	struct sockaddr_in client_address;
@@ -483,20 +489,22 @@ int32 connect_client(int32 listen_fd)
 
 	fd = sAccept(listen_fd, (struct sockaddr*)&client_address, &len);
 	if ( fd == -1 ) {
-		ShowError("connect_client: accept failed (%s)!\n", error_msg());
-		return -1;
+		if( sErrno != S_EWOULDBLOCK ){
+			ShowError("connect_client: accept failed (%s)!\n", error_msg());
+		}
+		return false;
 	}
 	if( fd == 0 )
 	{// reserved
 		ShowError("connect_client: Socket #0 is reserved - Please report this!!!\n");
 		sClose(fd);
-		return -1;
+		return false;
 	}
 	if( fd >= MAXCONN )
 	{// socket number too big
 		ShowError("connect_client: New socket #%d is greater than can we handle! Increase the value of MAXCONN (currently %d) for your OS to fix this!\n", fd, MAXCONN);
 		sClose(fd);
-		return -1;
+		return false;
 	}
 
 	setsocketopts(fd,0);
@@ -505,7 +513,7 @@ int32 connect_client(int32 listen_fd)
 #ifndef MINICORE
 	if( ip_rules && !connect_check(ntohl(client_address.sin_addr.s_addr)) ) {
 		do_close(fd);
-		return -1;
+		return true;
 	}
 #endif
 
@@ -520,7 +528,7 @@ int32 connect_client(int32 listen_fd)
 	if( epoll_ctl( epfd, EPOLL_CTL_ADD, fd, &epevent ) == SOCKET_ERROR ){
 		ShowError( "connect_client: Failed to add to epoll event dispatcher for new socket #%d: %s\n", fd, error_msg() );
 		sClose( fd );
-		return -1;
+		return false;
 	}
 #endif
 
@@ -529,7 +537,15 @@ int32 connect_client(int32 listen_fd)
 	create_session(fd, recv_to_fifo, send_from_fifo, default_func_parse);
 	session[fd]->client_addr = ntohl(client_address.sin_addr.s_addr);
 
-	return fd;
+	return true;
+}
+
+int32 connect_client(int32 listen_fd)
+{
+	// Accept everybody who is waiting, otherwise only one player could connect per server cycle
+	for( int32 i = 0; i < ACCEPT_MAX && accept_client( listen_fd ); i++ );
+
+	return 0;
 }
 
 int32 make_listen_bind(uint32 ip, uint16 port)
@@ -570,7 +586,7 @@ int32 make_listen_bind(uint32 ip, uint16 port)
 		ShowError("make_listen_bind: bind failed (socket #%d, %s)!\n", fd, error_msg());
 		exit(EXIT_FAILURE);
 	}
-	result = sListen(fd,5);
+	result = sListen(fd,SOMAXCONN);
 	if( result == SOCKET_ERROR ) {
 		ShowError("make_listen_bind: listen failed (socket #%d, %s)!\n", fd, error_msg());
 		exit(EXIT_FAILURE);
@@ -1665,6 +1681,9 @@ void socket_init(void)
 	// Get initial local ips
 	naddr_ = socket_getips(addr_,16);
 
+	// Has to be read before the buffer for epoll_maxevents is allocated
+	socket_config_read(SOCKET_CONF_FILENAME);
+
 #ifndef SOCKET_EPOLL
 	// Select based Event Dispatcher:
 	sFD_ZERO(&readfds);
@@ -1687,8 +1706,6 @@ void socket_init(void)
 #if defined(SEND_SHORTLIST)
 	memset(send_shortlist_set, 0, sizeof(send_shortlist_set));
 #endif
-
-	socket_config_read(SOCKET_CONF_FILENAME);
 
 	// initialise last send-receive tick
 	last_tick = time(nullptr);
