@@ -4731,6 +4731,10 @@ static void battle_calc_defense_reduction( Damage* wd, block_list* src, block_li
 	defType def1 = status_get_def(target); //Don't use tstatus->def1 due to skill timer reductions.
 	int16 def2 = tstatus->def2;
 
+	// Earth Charm increases the defender's equipment DEF before DEF penetration.
+	if (tsd && tsd->spiritcharm_type == CHARM_TYPE_LAND && tsd->spiritcharm > 0)
+		def1 += def1 * tsd->spiritcharm * 10 / 100;
+
 	if (sd) {
 		int32 i = sd->indexed_bonus.ignore_def_by_race[tstatus->race] + sd->indexed_bonus.ignore_def_by_race[RC_ALL];
 		i += sd->indexed_bonus.ignore_def_by_class[tstatus->class_] + sd->indexed_bonus.ignore_def_by_class[CLASS_ALL];
@@ -4738,12 +4742,6 @@ static void battle_calc_defense_reduction( Damage* wd, block_list* src, block_li
 			i = min(i,100); //cap it to 100 for 0 def min
 			def1 -= def1 * i / 100;
 			def2 -= def2 * i / 100;
-		}
-
-		//Kagerou/Oboro Earth Charm effect +10% eDEF
-		if(sd->spiritcharm_type == CHARM_TYPE_LAND && sd->spiritcharm > 0) {
-			int16 si = 10 * sd->spiritcharm;
-			def1 = (def1 * (100 + si)) / 100;
 		}
 	}
 
