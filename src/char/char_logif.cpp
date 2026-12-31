@@ -361,7 +361,7 @@ int32 chlogif_parse_reqaccdata(int32 fd){
 		} else {
 			// send characters to player
 			chclif_load_list( u_fd, *sd, []( int32 client_fd, char_session_data& client, const char_list& list ){
-				chclif_mmo_char_send( client_fd, client, &list );
+				chclif_mmo_char_send( client_fd, client, list );
 #if PACKETVER_SUPPORTS_PINCODE
 				chlogif_pincode_start( client_fd, &client );
 #endif

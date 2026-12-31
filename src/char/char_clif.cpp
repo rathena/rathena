@@ -67,6 +67,54 @@ void chclif_moveCharSlotReply( int32 fd, char_session_data& sd, uint16 index, in
 	socket_send( fd, p );
 }
 
+/// Marks the session, so that its next packets wait until the request is finished
+/// @return number of the session
+static uint32 chclif_loading_start( char_session_data& sd ){
+	static uint32 last = 0;
+
+	if( sd.loading_id == 0 ){
+		sd.loading_id = ++last;
+	}
+
+	sd.loading++;
+
+	return sd.loading_id;
+}
+
+/// Returns the session that waits for the request or nullptr if the client is gone
+static char_session_data* chclif_loading_session( int32 fd, uint32 id ){
+	if( !session_isActive( fd ) ){
+		return nullptr;
+	}
+
+	char_session_data* sd = static_cast<char_session_data*>( session[fd]->session_data );
+
+	// The number of the connection could be used by somebody else now
+	return sd != nullptr && sd->loading_id == id ? sd : nullptr;
+}
+
+/// Changes data of the account in a thread. The next packets of the client wait until it is finished.
+/// @param done: Runs in the main thread if the client is still connected
+static void chclif_save_run( int32 fd, char_session_data& session_data, SqlThreads::save_func save, std::function<void( char_session_data& sd, bool success )> done ){
+	uint32 id = chclif_loading_start( session_data );
+
+	char_save_run( session_data.account_id, std::move( save ), [fd, id, done = std::move( done )]( bool success ){
+		char_session_data* sd = chclif_loading_session( fd, id );
+
+		if( sd != nullptr ){
+			sd->loading--;
+			done( *sd, success );
+		}
+	} );
+}
+
+/// Sends the list of characters after it was changed
+static void chclif_mmo_char_resend( int32 fd, char_session_data& sd ){
+	chclif_load_list( fd, sd, []( int32 fd, char_session_data& sd, const char_list& list ){
+		chclif_mmo_char_send( fd, sd, list );
+	} );
+}
+
 /*
  * Client is requesting to move a charslot
  */
@@ -107,39 +155,45 @@ bool chclif_parse_moveCharSlot( int32 fd, char_session_data& sd ){
 		return 1;
 	}
 
-	if( sd.found_char[to] > 0 ){
-		// We want to move to a used position
-		if( charserv_config.charmove_config.char_movetoused ){ // TODO: check if the target is in deletion process
-			// Admin is friendly and uses triangle exchange
-			if( SQL_ERROR == Sql_QueryStr(sql_handle, "START TRANSACTION")
-				|| SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `char_num`='%d' WHERE `char_id` = '%d'",schema_config.char_db, to, sd.found_char[from] )
-				|| SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `char_num`='%d' WHERE `char_id` = '%d'", schema_config.char_db, from, sd.found_char[to] )
-				|| SQL_ERROR == Sql_QueryStr(sql_handle, "COMMIT")
-				){
-				chclif_moveCharSlotReply( fd, sd, from, 1 );
-				Sql_ShowDebug(sql_handle);
-				Sql_QueryStr(sql_handle,"ROLLBACK");
-				return true;
-			}
-		}else{
-			// Admin doesn't allow us to
-			chclif_moveCharSlotReply( fd, sd, from, 1 );
-			return true;
-		}
-	}else if( SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `char_num`='%d' WHERE `char_id`='%d'", schema_config.char_db, to, sd.found_char[from] ) ){
-		Sql_ShowDebug(sql_handle);
+	// We want to move to a used position
+	// TODO: check if the target is in deletion process
+	bool used = sd.found_char[to] > 0;
+
+	if( used && !charserv_config.charmove_config.char_movetoused ){
+		// Admin doesn't allow us to
 		chclif_moveCharSlotReply( fd, sd, from, 1 );
 		return true;
 	}
 
-	if( (charserv_config.charmove_config.char_moves_unlimited)==0 ){
-		sd.char_moves[from]--;
-		Sql_Query(sql_handle, "UPDATE `%s` SET `moves`='%d' WHERE `char_id`='%d'", schema_config.char_db, sd.char_moves[from], sd.found_char[from] );
-	}
+	uint32 char_id = sd.found_char[from];
+	uint32 other_id = sd.found_char[to];
+	bool unlimited = charserv_config.charmove_config.char_moves_unlimited != 0;
+	int32 moves = sd.char_moves[from] - 1;
 
-	// We successfully moved the char - time to notify the client
-	chclif_moveCharSlotReply( fd, sd, from, 0 );
-	chclif_mmo_char_send(fd, sd);
+	chclif_save_run( fd, sd, [char_id, other_id, from, to, used, unlimited, moves]( Sql* handle ){
+		// Admin is friendly and uses triangle exchange
+		if( SQL_ERROR == Sql_Query( handle, "UPDATE `%s` SET `char_num`='%d' WHERE `char_id`='%d'", schema_config.char_db, to, char_id )
+			|| ( used && SQL_ERROR == Sql_Query( handle, "UPDATE `%s` SET `char_num`='%d' WHERE `char_id`='%d'", schema_config.char_db, from, other_id ) )
+			|| ( !unlimited && SQL_ERROR == Sql_Query( handle, "UPDATE `%s` SET `moves`='%d' WHERE `char_id`='%d'", schema_config.char_db, moves, char_id ) ) ){
+			Sql_ShowDebug( handle );
+			return false;
+		}
+
+		return true;
+	}, [fd, from, unlimited, moves]( char_session_data& sd, bool success ){
+		if( !success ){
+			chclif_moveCharSlotReply( fd, sd, from, 1 );
+			return;
+		}
+
+		if( !unlimited ){
+			sd.char_moves[from] = moves;
+		}
+
+		// We successfully moved the char - time to notify the client
+		chclif_moveCharSlotReply( fd, sd, from, 0 );
+		chclif_mmo_char_resend( fd, sd );
+	} );
 
 	return true;
 }
@@ -388,45 +442,19 @@ bool chclif_parse_pincode_setnew( int32 fd, char_session_data& sd ){
 }
 #endif
 
-/// Marks the session, so that its next packets wait until the data was loaded
-/// @return number of the request
-static uint32 chclif_loading_start( char_session_data& sd ){
-	static uint32 last = 0;
-
-	if( ++last == 0 ){
-		last = 1;
-	}
-
-	sd.loading = last;
-
-	return last;
-}
-
-/// Returns the session that waits for the data or nullptr if the client is gone
-static char_session_data* chclif_loading_session( int32 fd, uint32 number ){
-	if( !session_isActive( fd ) ){
-		return nullptr;
-	}
-
-	char_session_data* sd = static_cast<char_session_data*>( session[fd]->session_data );
-
-	// The number of the connection could be used by somebody else now
-	return sd != nullptr && sd->loading == number ? sd : nullptr;
-}
-
 void chclif_load_list( int32 fd, char_session_data& session_data, char_list_func done ){
-	uint32 number = chclif_loading_start( session_data );
+	uint32 id = chclif_loading_start( session_data );
 	uint32 account_id = session_data.account_id;
 	std::shared_ptr<char_list> list = std::make_shared<char_list>();
 
 	char_save_run( account_id, [account_id, list]( Sql* handle ){
 		list->clear();
 		return char_mmo_chars_load( handle, account_id, *list );
-	}, [fd, number, list, done]( bool success ){
-		char_session_data* sd = chclif_loading_session( fd, number );
+	}, [fd, id, list, done]( bool success ){
+		char_session_data* sd = chclif_loading_session( fd, id );
 
 		if( sd != nullptr ){
-			sd->loading = 0;
+			sd->loading--;
 			done( fd, *sd, *list );
 		}
 	} );
@@ -450,7 +478,7 @@ void chclif_charlist_notify( int32 fd, struct char_session_data* sd ){
 //----------------------------------------
 // Function to send characters to a player
 //----------------------------------------
-static int32 chclif_mmo_send006b( int32 fd, struct char_session_data& sd, const char_list* list ){
+static int32 chclif_mmo_send006b( int32 fd, struct char_session_data& sd, const char_list& list ){
 	if (charserv_config.save_log)
 		ShowInfo( "Loading Char Data (" CL_BOLD "%d" CL_RESET ")\n", sd.account_id );
 
@@ -495,7 +523,7 @@ void chclif_mmo_send082d( int32 fd, char_session_data& sd){
 	socket_send( fd, p );
 }
 
-static void chclif_mmo_send099d( int32 fd, struct char_session_data& sd, const char_list* list ){
+static void chclif_mmo_send099d( int32 fd, struct char_session_data& sd, const char_list& list ){
 	uint8 count = 0;
 
 	PACKET_HC_ACK_CHARINFO_PER_PAGE* p = reinterpret_cast<PACKET_HC_ACK_CHARINFO_PER_PAGE*>( packet_buffer );
@@ -519,7 +547,7 @@ static void chclif_mmo_send099d( int32 fd, struct char_session_data& sd, const c
 /*
  * Function to choose which kind of charlist to send to client depending on his version
  */
-void chclif_mmo_char_send( int32 fd, char_session_data& sd, const char_list* list ){
+void chclif_mmo_char_send( int32 fd, char_session_data& sd, const char_list& list ){
 #if PACKETVER >= 20130000
 	chclif_mmo_send082d(fd, sd);
 	chclif_mmo_send006b(fd, sd, list);
@@ -599,12 +627,6 @@ void chclif_char_delete2_ack(int32 fd, uint32 char_id, uint32 result, time_t del
 /// Any (0x718): An unknown error has occurred.
 /// HC: <082a>.W <char id>.L <Msg>.L
 void chclif_char_delete2_accept_ack(int32 fd, uint32 char_id, uint32 result) {
-#if PACKETVER >= 20130000
-	if(result == 1 ){
-		chclif_mmo_char_send(fd, *((char_session_data*)session[fd]->session_data) );
-	}
-#endif
-
 	PACKET_HC_DELETE_CHAR3 p = {};
 
 	p.packetType = HEADER_HC_DELETE_CHAR3;
@@ -645,64 +667,68 @@ bool chclif_parse_char_delete2_req( int32 fd, char_session_data& sd ){
 		return true;
 	}
 
-	if( SQL_SUCCESS != Sql_Query( sql_handle, "SELECT `delete_date`,`party_id`,`guild_id` FROM `%s` WHERE `char_id`='%d'", schema_config.char_db, char_id ) ){
-		Sql_ShowDebug( sql_handle );
-		chclif_char_delete2_ack( fd, char_id, 3, 0 );
+	struct s_delete{
+		uint32 result;
+		time_t date;
+	};
+
+	std::shared_ptr<s_delete> data = std::make_shared<s_delete>();
+
+	chclif_save_run( fd, sd, [data, char_id]( Sql* handle ){
+		// A database error occurred
+		data->result = 3;
+
+		if( SQL_SUCCESS != Sql_Query( handle, "SELECT `delete_date`,`party_id`,`guild_id` FROM `%s` WHERE `char_id`='%d'", schema_config.char_db, char_id ) ){
+			Sql_ShowDebug( handle );
+			return false;
+		}
+
+		// character not found
+		if( SQL_SUCCESS != Sql_NextRow( handle ) ){
+			Sql_FreeResult( handle );
+			return true;
+		}
+
+		char* column;
+
+		Sql_GetData( handle, 0, &column, nullptr);
+		time_t delete_date = strtoul( column, nullptr, 10 );
+
+		Sql_GetData( handle, 1, &column, nullptr );
+		uint32 party_id = strtoul( column, nullptr, 10 );
+
+		Sql_GetData( handle, 2, &column, nullptr );
+		uint32 guild_id = strtoul( column, nullptr, 10 );
+
+		Sql_FreeResult( handle );
+
+		if( delete_date ){
+			// character already queued for deletion
+			data->result = 0;
+		}else if( charserv_config.char_config.char_del_restriction&CHAR_DEL_RESTRICT_GUILD && guild_id != 0 ){
+			// character is in guild
+			data->result = 4;
+		}else if( charserv_config.char_config.char_del_restriction&CHAR_DEL_RESTRICT_PARTY && party_id != 0 ){
+			// character is in party
+			data->result = 5;
+		}else{
+			// success
+			data->date = time( nullptr ) + charserv_config.char_config.char_del_delay;
+
+			if( SQL_SUCCESS != Sql_Query( handle, "UPDATE `%s` SET `delete_date`='%lu' WHERE `char_id`='%d'", schema_config.char_db, (unsigned long)data->date, char_id ) ){
+				Sql_ShowDebug( handle );
+				return false;
+			}
+
+			data->result = 1;
+		}
 
 		return true;
-	}
+	}, [fd, char_id, data]( char_session_data& sd, bool success ){
+		uint32 result = success ? data->result : 3;
 
-	// character not found
-	if( SQL_SUCCESS != Sql_NextRow( sql_handle ) ){
-		Sql_FreeResult( sql_handle );
-		chclif_char_delete2_ack( fd, char_id, 3, 0 );
-
-		return true;
-	}
-
-	char* data;
-
-	Sql_GetData( sql_handle, 0, &data, nullptr);
-	time_t delete_date = strtoul( data, nullptr, 10 );
-
-	Sql_GetData( sql_handle, 1, &data, nullptr );
-	uint32 party_id = strtoul( data, nullptr, 10 );
-
-	Sql_GetData( sql_handle, 2, &data, nullptr );
-	uint32 guild_id = strtoul( data, nullptr, 10 );
-
-	Sql_FreeResult( sql_handle );
-
-	// character already queued for deletion
-	if( delete_date ){
-		chclif_char_delete2_ack( fd, char_id, 0, 0 );
-
-		return true;
-	}
-
-	// character is in guild
-	if( charserv_config.char_config.char_del_restriction&CHAR_DEL_RESTRICT_GUILD && guild_id != 0 ){
-		chclif_char_delete2_ack( fd, char_id, 4, 0 );
-		return 1;
-	}
-
-	// character is in party
-	if( charserv_config.char_config.char_del_restriction&CHAR_DEL_RESTRICT_PARTY && party_id != 0 ){
-		chclif_char_delete2_ack( fd, char_id, 5, 0 );
-		return 1;
-	}
-
-	// success
-	delete_date = time( nullptr ) + charserv_config.char_config.char_del_delay;
-
-	if( SQL_SUCCESS != Sql_Query( sql_handle, "UPDATE `%s` SET `delete_date`='%lu' WHERE `char_id`='%d'", schema_config.char_db, (unsigned long)delete_date, char_id ) ){
-		Sql_ShowDebug( sql_handle );
-		chclif_char_delete2_ack( fd, char_id, 3, 0 );
-
-		return true;
-	}
-
-	chclif_char_delete2_ack( fd, char_id, 1, delete_date );
+		chclif_char_delete2_ack( fd, char_id, result, result == 1 ? data->date : 0 );
+	} );
 
 	return true;
 }
@@ -769,7 +795,14 @@ bool chclif_parse_char_delete2_accept( int32 fd, char_session_data& sd ){
 	switch( char_delete( &sd, char_id ) ){
 		// success
 		case CHAR_DELETE_OK:
+#if PACKETVER >= 20130000
+			chclif_load_list( fd, sd, [char_id]( int32 fd, char_session_data& sd, const char_list& list ){
+				chclif_mmo_char_send( fd, sd, list );
+				chclif_char_delete2_accept_ack( fd, char_id, 1 );
+			} );
+#else
 			chclif_char_delete2_accept_ack( fd, char_id, 1 );
+#endif
 			break;
 		// data error
 		case CHAR_DELETE_DATABASE:
@@ -812,14 +845,18 @@ bool chclif_parse_char_delete2_cancel( int32 fd, char_session_data& sd ){
 	// there is no need to check, whether or not the character was
 	// queued for deletion, as the client prints an error message by
 	// itself, if it was not the case (@see char_delete2_cancel_ack)
-	if( SQL_SUCCESS != Sql_Query( sql_handle, "UPDATE `%s` SET `delete_date`='0' WHERE `char_id`='%d'", schema_config.char_db, p->CID ) ){
-		Sql_ShowDebug(sql_handle);
-		chclif_char_delete2_cancel_ack( fd, p->CID, 2 );
+	uint32 char_id = p->CID;
+
+	chclif_save_run( fd, sd, [char_id]( Sql* handle ){
+		if( SQL_SUCCESS != Sql_Query( handle, "UPDATE `%s` SET `delete_date`='0' WHERE `char_id`='%d'", schema_config.char_db, char_id ) ){
+			Sql_ShowDebug( handle );
+			return false;
+		}
 
 		return true;
-	}
-
-	chclif_char_delete2_cancel_ack( fd, p->CID, 1 );
+	}, [fd, char_id]( char_session_data& sd, bool success ){
+		chclif_char_delete2_cancel_ack( fd, char_id, success ? 1 : 2 );
+	} );
 
 	return true;
 }
@@ -939,7 +976,7 @@ bool chclif_parse_req_charlist( int32 fd, char_session_data& sd ){
 	const PACKET_CH_CHARLIST_REQ* p = reinterpret_cast<PACKET_CH_CHARLIST_REQ*>( RFIFOP( fd, 0 ) );
 
 	chclif_load_list( fd, sd, []( int32 fd, char_session_data& sd, const char_list& list ){
-		chclif_mmo_send099d( fd, sd, &list );
+		chclif_mmo_send099d( fd, sd, list );
 	} );
 
 	return true;
@@ -972,7 +1009,7 @@ using charselect_func = std::function<void( int32 fd, char_session_data& sd, std
 /// Loads the character that was selected
 /// @param done: Is called when the character is allowed to enter the game
 static void chclif_load_selected( int32 fd, char_session_data& session_data, uint8 slot, charselect_func done ){
-	uint32 number = chclif_loading_start( session_data );
+	uint32 id = chclif_loading_start( session_data );
 	uint32 account_id = session_data.account_id;
 	std::shared_ptr<uint32> char_id = std::make_shared<uint32>( 0 );
 
@@ -991,8 +1028,8 @@ static void chclif_load_selected( int32 fd, char_session_data& session_data, uin
 		Sql_FreeResult( handle );
 
 		return found;
-	}, [fd, number, slot, char_id, done]( bool found ){
-		char_session_data* sd = chclif_loading_session( fd, number );
+	}, [fd, id, slot, char_id, done]( bool found ){
+		char_session_data* sd = chclif_loading_session( fd, id );
 
 		if( sd == nullptr ){
 			return;
@@ -1002,7 +1039,7 @@ static void chclif_load_selected( int32 fd, char_session_data& session_data, uin
 			|| sd->flag&1 // Prevent select a char while retrieving guild bound items
 			// client doesn't let it get to this point if you're banned, so its a forged packet
 			|| ( sd->found_char[slot] == *char_id && sd->unban_time[slot] > time( nullptr ) ) ){
-			sd->loading = 0;
+			sd->loading--;
 			chclif_reject( fd, 0 ); // rejected from server
 			return;
 		}
@@ -1015,14 +1052,14 @@ static void chclif_load_selected( int32 fd, char_session_data& session_data, uin
 
 		char_save_run( sd->account_id, [char_id, char_dat, db_sex]( Sql* handle ){
 			return char_mmo_char_load( handle, *char_id, char_dat.get(), true, *db_sex );
-		}, [fd, number, slot, char_id, char_dat, db_sex, done]( bool success ){
-			char_session_data* sd = chclif_loading_session( fd, number );
+		}, [fd, id, slot, char_id, char_dat, db_sex, done]( bool success ){
+			char_session_data* sd = chclif_loading_session( fd, id );
 
 			if( sd == nullptr ){
 				return;
 			}
 
-			sd->loading = 0;
+			sd->loading--;
 
 			if( !success ){
 				/* failed? set it back offline */
@@ -1343,23 +1380,27 @@ bool chclif_parse_createnewchar( int32 fd, struct char_session_data& sd ){
 	sex = sd.sex;
 #endif
 
-	int char_id = char_make_new_char( &sd, name, str, agi, vit, int_, dex, luk, slot, hair_color, hair_style, start_job, sex );
+	uint32 id = chclif_loading_start( sd );
 
-	if( char_id < 0 ){
-		chclif_createnewchar_refuse( fd, char_id );
-		return true;
-	}
+	char_make_new_char( sd, name, str, agi, vit, int_, dex, luk, slot, hair_color, hair_style, start_job, sex, [fd, id]( int32 error, struct mmo_charstatus* new_char ){
+		char_session_data* sd = chclif_loading_session( fd, id );
 
-	// retrieve data
-	struct mmo_charstatus char_dat;
+		if( sd == nullptr ){
+			return;
+		}
 
-	// Only the short data is needed.
-	char_mmo_char_fromsql( char_id, &char_dat, false );
+		sd->loading--;
 
-	chclif_createnewchar( fd, char_dat );
+		if( new_char == nullptr ){
+			chclif_createnewchar_refuse( fd, error );
+			return;
+		}
 
-	// add new entry to the chars list
-	sd.found_char[char_dat.slot] = char_id;
+		chclif_createnewchar( fd, *new_char );
+
+		// add new entry to the chars list
+		sd->found_char[new_char->slot] = new_char->char_id;
+	} );
 
 	return true;
 }
@@ -1476,22 +1517,32 @@ bool chclif_parse_reqrename( int32 fd, char_session_data& sd ){
 
 	normalize_name( name, TRIM_CHARS );
 
+	if( char_check_char_name( name ) != 0 ){
+		chclif_reqrename_response( fd, false );
+
+		return true;
+	}
+
 	char esc_name[NAME_LENGTH * 2 + 1];
 
 	Sql_EscapeStringLen( sql_handle, esc_name, name, strnlen( name, NAME_LENGTH ) );
 
-	if( char_check_char_name( name, esc_name ) != 0 ){
-		chclif_reqrename_response( fd, false );
+	std::shared_ptr<bool> free_name = std::make_shared<bool>( false );
 
-		return true;	
-	}
+	chclif_save_run( fd, sd, [esc_name = std::string( esc_name ), free_name]( Sql* handle ){
+		*free_name = char_check_char_name_used( handle, esc_name.c_str() ) == 0;
 
-	// Name is okay
-	safestrncpy( sd.new_name, name, NAME_LENGTH );
+		return true;
+	}, [fd, name = std::string( name ), free_name]( char_session_data& sd, bool success ){
+		if( *free_name ){
+			// Name is okay
+			safestrncpy( sd.new_name, name.c_str(), NAME_LENGTH );
+		}
 
-	chclif_reqrename_response( fd, true );
+		chclif_reqrename_response( fd, *free_name );
+	} );
 
-	return 1;
+	return true;
 }
 
 
@@ -1536,8 +1587,7 @@ void chclif_block_character( int32 fd, char_session_data& sd){
 				j++;
 			}else{
 				sd.unban_time[i] = 0;
-				if( SQL_ERROR == Sql_Query( sql_handle, "UPDATE `%s` SET `unban_time`='0' WHERE `char_id`='%d' LIMIT 1", schema_config.char_db, sd.found_char[i] ) )
-					Sql_ShowDebug(sql_handle);
+				char_save_query( sd.account_id, "UPDATE `" + std::string( schema_config.char_db ) + "` SET `unban_time`='0' WHERE `char_id`='" + std::to_string( sd.found_char[i] ) + "' LIMIT 1" );
 			}
 		}
 	}
@@ -1594,27 +1644,39 @@ bool chclif_parse_ackrename( int32 fd, char_session_data& sd ){
 	}
 
 #if PACKETVER >= 20111101
-	char name[NAME_LENGTH], esc_name[NAME_LENGTH * 2 + 1];
+	char name[NAME_LENGTH];
 
 	safestrncpy( name, p->new_name, NAME_LENGTH );
 
 	normalize_name( name, TRIM_CHARS );
-	Sql_EscapeStringLen( sql_handle, esc_name, name, strnlen( name, NAME_LENGTH ) );
-
 	safestrncpy( sd.new_name, name, NAME_LENGTH );
 #endif
 
 	// Start the renaming process
-	int16 result = char_rename_char_sql( &sd, cid );
+	uint32 id = chclif_loading_start( sd );
 
-	chclif_rename_response( fd, result );
+	char_rename_char_sql( sd, cid, [fd, id]( int32 result ){
+		char_session_data* sd = chclif_loading_session( fd, id );
+
+		if( sd == nullptr ){
+			return;
+		}
+
+		sd->loading--;
+
+		if( result == 0 ){
+			memset( sd->new_name, 0, sizeof( sd->new_name ) );
+		}
+
+		chclif_rename_response( fd, result );
 
 #if PACKETVER >= 20111101
-	// If the renaming was successful, we need to resend the characters
-	if( result == 0 ){
-		chclif_mmo_char_send( fd, sd );
-	}
+		// If the renaming was successful, we need to resend the characters
+		if( result == 0 ){
+			chclif_mmo_char_resend( fd, *sd );
+		}
 #endif
+	} );
 
 	return true;
 }

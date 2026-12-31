@@ -279,7 +279,8 @@ struct char_session_data {
 	time_t unban_time[MAX_CHARS];
 	int32 charblock_timer;
 	uint8 flag; // &1 - Retrieving guild bound items
-	uint32 loading; // number of the request that is running in a thread or 0. No packets are handled until it is finished.
+	uint32 loading; // number of requests that are running in a thread. No packets are handled until they are finished.
+	uint32 loading_id; // unique number of the session, 0 until the first request
 };
 
 std::unordered_map<uint32, std::shared_ptr<struct mmo_charstatus>>& char_get_chardb();
@@ -343,9 +344,11 @@ using char_list = std::vector<s_char_list_entry>;
 bool char_mmo_chars_load( Sql* handle, uint32 account_id, char_list& list );
 /// Creates the list for the client
 /// @param loaded: Characters that were already loaded or nullptr to load them now
-int32 char_mmo_chars_tobuf( char_session_data& sd, const char_list* loaded, CHARACTER_INFO chars[], uint8* count = nullptr );
+int32 char_mmo_chars_tobuf( char_session_data& sd, const char_list& list, CHARACTER_INFO chars[], uint8* count = nullptr );
 enum e_char_del_response char_delete(struct char_session_data* sd, uint32 char_id);
-int32 char_rename_char_sql(struct char_session_data *sd, uint32 char_id);
+/// Renames a character to the new name of the session
+/// @param done: Receives the result for the client
+void char_rename_char_sql( char_session_data& sd, uint32 char_id, std::function<void( int32 result )> done );
 int32 char_divorce_char_sql(int32 partner_id1, int32 partner_id2);
 int32 char_memitemdata_to_sql(Sql* handle, const struct item items[], int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id);
 bool char_memitemdata_from_sql(Sql* handle, struct s_storage* p, int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id);
@@ -356,7 +359,11 @@ int32 char_family(int32 pl1,int32 pl2,int32 pl3);
 
 //extern bool char_gm_read;
 int32 char_loadName(uint32 char_id, char* name);
-int32 char_check_char_name(char * name, char * esc_name);
+/// Checks the characters of a name
+int32 char_check_char_name( char* name );
+/// Checks if there is a character with this name. Can run in a thread.
+/// @return 0 if the name is free, otherwise the same results as char_check_char_name
+int32 char_check_char_name_used( Sql* handle, const char* esc_name );
 
 bool char_pincode_decrypt( uint32 userSeed, char* pin );
 int32 char_pincode_compare( int32 fd, char_session_data& sd, char* pin );
@@ -364,7 +371,9 @@ void char_auth_ok(int32 fd, struct char_session_data *sd);
 void char_set_charselect(uint32 account_id);
 void char_read_fame_list(void);
 
-int32 char_make_new_char( struct char_session_data* sd, char* name_, int32 str, int32 agi, int32 vit, int32 int_, int32 dex, int32 luk, int32 slot, int32 hair_color, int32 hair_style, int16 start_job, int32 sex );
+/// Creates a character
+/// @param done: Receives the new character or an error for the client
+void char_make_new_char( const char_session_data& sd, const char* name_, int32 str, int32 agi, int32 vit, int32 int_, int32 dex, int32 luk, int32 slot, int32 hair_color, int32 hair_style, int16 start_job, int32 sex, std::function<void( int32 error, struct mmo_charstatus* new_char )> done );
 
 void char_set_session_flag_(int32 account_id, int32 val, bool set);
 #define char_set_session_flag(account_id, val)   ( char_set_session_flag_((account_id), (val), true)  )

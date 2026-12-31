@@ -1168,8 +1168,7 @@ bool char_mmo_chars_load( Sql* handle, uint32 account_id, char_list& list ){
 	return true;
 }
 
-int32 char_mmo_chars_tobuf( char_session_data& sd, const char_list* loaded, CHARACTER_INFO chars[], uint8* count ){
-	char_list list;
+int32 char_mmo_chars_tobuf( char_session_data& sd, const char_list& list, CHARACTER_INFO chars[], uint8* count ){
 	int32 j = 0;
 	uint8 i = 0;
 
@@ -1178,15 +1177,7 @@ int32 char_mmo_chars_tobuf( char_session_data& sd, const char_list* loaded, CHAR
 		sd.unban_time[slot] = 0;
 	}
 
-	if( loaded == nullptr ){
-		if( !char_mmo_chars_load( sql_handle, sd.account_id, list ) ){
-			return 0;
-		}
-
-		loaded = &list;
-	}
-
-	for( const s_char_list_entry& entry : *loaded ){
+	for( const s_char_list_entry& entry : list ){
 		struct mmo_charstatus p = entry.status;
 
 		sd.found_char[p.slot] = p.char_id;
@@ -1473,73 +1464,102 @@ int32 char_mmo_sql_init(void) {
 //-----------------------------------
 // Function to change chararcter's names
 //-----------------------------------
-int32 char_rename_char_sql(struct char_session_data *sd, uint32 char_id)
-{
-	struct mmo_charstatus char_dat;
-	char esc_name[NAME_LENGTH*2+1];
-
-	if( sd->new_name[0] == 0 ) // Not ready for rename
-		return 2;
-
-	if( !char_mmo_char_fromsql(char_id, &char_dat, false) ) // Only the short data is needed.
-		return 2;
-
-	// If the new name is exactly the same as the old one
-	if( !strcmp( sd->new_name, char_dat.name ) )
-		return 0;
-
-	if( char_dat.rename == 0 )
-		return 1;
-
-	if( !charserv_config.char_config.char_rename_party && char_dat.party_id ){
-		return 6;
+void char_rename_char_sql( char_session_data& sd, uint32 char_id, std::function<void( int32 result )> done ){
+	if( sd.new_name[0] == 0 ){ // Not ready for rename
+		done( 2 );
+		return;
 	}
 
-	if( !charserv_config.char_config.char_rename_guild && char_dat.guild_id ){
-		return 5;
-	}
+	struct s_rename{
+		char name[NAME_LENGTH];
+		char esc_name[NAME_LENGTH * 2 + 1];
+		int32 check;
+		int32 result;
+		struct mmo_charstatus char_dat;
+	};
 
-	Sql_EscapeStringLen(sql_handle, esc_name, sd->new_name, strnlen(sd->new_name, NAME_LENGTH));
+	std::shared_ptr<s_rename> data = std::make_shared<s_rename>();
+	uint32 account_id = sd.account_id;
 
-	switch( char_check_char_name( sd->new_name, esc_name ) ){
-		case 0:
-			break;
-		case -1:
-			// character already exists
-			return 4;
-		default:
-			return 8;
-	}
+	safestrncpy( data->name, sd.new_name, NAME_LENGTH );
+	data->check = char_check_char_name( data->name );
+	Sql_EscapeStringLen( sql_handle, data->esc_name, data->name, strnlen( data->name, NAME_LENGTH ) );
 
-	if( SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `name` = '%s', `rename` = '%d' WHERE `char_id` = '%d'", schema_config.char_db, esc_name, --char_dat.rename, char_id) )
-	{
-		Sql_ShowDebug(sql_handle);
-		return 3;
-	}
-	
-	// Update party and party members with the new player name
-	if( char_dat.party_id )
-		inter_party_charname_changed(char_dat.party_id, char_id, sd->new_name);
+	char_save_run( account_id, [data, char_id]( Sql* handle ){
+		struct mmo_charstatus& char_dat = data->char_dat;
+		char db_sex;
 
-	// Change character's name into guild_db.
-	if( char_dat.guild_id )
-		inter_guild_charname_changed(char_dat.guild_id, sd->account_id, char_id, sd->new_name);
+		data->result = [&]() -> int32{
+			if( !char_mmo_char_load( handle, char_id, &char_dat, false, db_sex ) ) // Only the short data is needed.
+				return 2;
 
-	safestrncpy(char_dat.name, sd->new_name, NAME_LENGTH);
-	memset(sd->new_name,0,sizeof(sd->new_name));
+			// If the new name is exactly the same as the old one
+			if( !strcmp( data->name, char_dat.name ) )
+				return 0;
 
-	// log change
-	if( charserv_config.log_char )
-	{
-		inter_log_query( "INSERT INTO `%s` (`time`, `char_msg`,`account_id`,`char_num`,`name`,`str`,`agi`,`vit`,`int`,`dex`,`luk`,`hair`,`hair_color`)"
-			"VALUES (FROM_UNIXTIME(%" PRId64 "), '%s', '%d', '%d', '%s', '0', '0', '0', '0', '0', '0', '0', '0')",
-			schema_config.charlog_db, static_cast<int64>( time( nullptr ) ), "change char name", sd->account_id, char_dat.slot, esc_name );
-	}
+			if( char_dat.rename == 0 )
+				return 1;
 
-	return 0;
+			if( !charserv_config.char_config.char_rename_party && char_dat.party_id ){
+				return 6;
+			}
+
+			if( !charserv_config.char_config.char_rename_guild && char_dat.guild_id ){
+				return 5;
+			}
+
+			switch( data->check != 0 ? data->check : char_check_char_name_used( handle, data->esc_name ) ){
+				case 0:
+					break;
+				case -1:
+					// character already exists
+					return 4;
+				default:
+					return 8;
+			}
+
+			if( SQL_ERROR == Sql_Query( handle, "UPDATE `%s` SET `name` = '%s', `rename` = '%d' WHERE `char_id` = '%d'", schema_config.char_db, data->esc_name, char_dat.rename - 1, char_id ) ){
+				Sql_ShowDebug( handle );
+				return 3;
+			}
+
+			return 0;
+		}();
+
+		return data->result != 3;
+	}, [data, account_id, char_id, done]( bool success ){
+		if( !success ){
+			done( 3 );
+			return;
+		}
+
+		// Nothing was changed if the name is the same
+		if( data->result != 0 || !strcmp( data->name, data->char_dat.name ) ){
+			done( data->result );
+			return;
+		}
+
+		// Update party and party members with the new player name
+		if( data->char_dat.party_id )
+			inter_party_charname_changed( data->char_dat.party_id, char_id, data->name );
+
+		// Change character's name into guild_db.
+		if( data->char_dat.guild_id )
+			inter_guild_charname_changed( data->char_dat.guild_id, account_id, char_id, data->name );
+
+		// log change
+		if( charserv_config.log_char )
+		{
+			inter_log_query( "INSERT INTO `%s` (`time`, `char_msg`,`account_id`,`char_num`,`name`,`str`,`agi`,`vit`,`int`,`dex`,`luk`,`hair`,`hair_color`)"
+				"VALUES (FROM_UNIXTIME(%" PRId64 "), '%s', '%d', '%d', '%s', '0', '0', '0', '0', '0', '0', '0', '0')",
+				schema_config.charlog_db, static_cast<int64>( time( nullptr ) ), "change char name", account_id, data->char_dat.slot, data->esc_name );
+		}
+
+		done( 0 );
+	} );
 }
 
-int32 char_check_char_name(char * name, char * esc_name)
+int32 char_check_char_name( char* name )
 {
 	int32 i;
 
@@ -1579,62 +1599,75 @@ int32 char_check_char_name(char * name, char * esc_name)
 			if( strchr(charserv_config.char_config.char_name_letters, name[i]) != nullptr )
 				return -2;
 	}
+
+	return 0;
+}
+
+int32 char_check_char_name_used( Sql* handle, const char* esc_name ){
 	if( charserv_config.char_config.name_ignoring_case ) {
-		if( SQL_ERROR == Sql_Query(sql_handle, "SELECT 1 FROM `%s` WHERE BINARY `name` = '%s' LIMIT 1", schema_config.char_db, esc_name) ) {
-			Sql_ShowDebug(sql_handle);
+		if( SQL_ERROR == Sql_Query(handle, "SELECT 1 FROM `%s` WHERE BINARY `name` = '%s' LIMIT 1", schema_config.char_db, esc_name) ) {
+			Sql_ShowDebug(handle);
 			return -2;
 		}
 	} else {
-		if( SQL_ERROR == Sql_Query(sql_handle, "SELECT 1 FROM `%s` WHERE `name` = '%s' LIMIT 1", schema_config.char_db, esc_name) ) {
-			Sql_ShowDebug(sql_handle);
+		if( SQL_ERROR == Sql_Query(handle, "SELECT 1 FROM `%s` WHERE `name` = '%s' LIMIT 1", schema_config.char_db, esc_name) ) {
+			Sql_ShowDebug(handle);
 			return -2;
 		}
 	}
-	if( Sql_NumRows(sql_handle) > 0 )
-		return -1; // name already exists
+	bool used = Sql_NumRows(handle) > 0;
 
-	return 0;
+	Sql_FreeResult(handle);
+
+	return used ? -1 : 0; // name already exists
 }
 
 //-----------------------------------
 // Function to create a new character
 //-----------------------------------
-int32 char_make_new_char( struct char_session_data* sd, char* name_, int32 str, int32 agi, int32 vit, int32 int_, int32 dex, int32 luk, int32 slot, int32 hair_color, int32 hair_style, int16 start_job, int32 sex ){
+/// Everything that is needed to create a character
+struct s_new_char{
+	uint32 account_id;
+	uint64 max_chars;
 	char name[NAME_LENGTH];
-	char esc_name[NAME_LENGTH*2+1];
-	struct s_point_str tmp_start_point[MAX_STARTPOINT];
-	struct startitem tmp_start_items[MAX_STARTITEM];
-	uint32 char_id;
-	int32 flag, k, start_point_idx = rnd() % charserv_config.start_point_count;
+	char esc_name[NAME_LENGTH * 2 + 1];
+	int32 str, agi, vit, int_, dex, luk;
+	int32 slot;
+	int32 hair_color;
+	int32 hair_style;
+	int16 job;
+	char sex;
 	int32 status_points;
+	struct s_point_str start_point;
+	struct startitem start_items[MAX_STARTITEM];
+	// Result
+	int32 error;
+	char db_sex;
+	struct mmo_charstatus status;
+};
 
-	safestrncpy(name, name_, NAME_LENGTH);
-	normalize_name(name,TRIM_CHARS);
-	Sql_EscapeStringLen(sql_handle, esc_name, name, strnlen(name, NAME_LENGTH));
+/// Checks everything except the database
+/// @return 0 or an error for the client
+static int32 char_new_char_check( const char_session_data& sd, s_new_char& data, int32 sex ){
+	int32 flag = char_check_char_name( data.name );
 
-	memset( tmp_start_point, 0, sizeof( tmp_start_point ) );
-	memset(tmp_start_items, 0, MAX_STARTITEM * sizeof(struct startitem));
-	memcpy( tmp_start_point, charserv_config.start_point, sizeof( tmp_start_point ) );
-	memcpy(tmp_start_items, charserv_config.start_items, MAX_STARTITEM * sizeof(struct startitem));
-
-	flag = char_check_char_name(name,esc_name);
 	if( flag < 0 )
 		return flag;
 
 	// Check inputs from the client - never trust it!
 
 	// Check the slot
-	if( slot < 0 || slot >= sd->char_slots ){
+	if( data.slot < 0 || data.slot >= sd.char_slots ){
 		return -4; // invalid slot
 	}
 
 	// Check gender
 	switch( sex ){
 		case SEX_FEMALE:
-			sex = 'F';
+			data.sex = 'F';
 			break;
 		case SEX_MALE:
-			sex = 'M';
+			data.sex = 'M';
 			break;
 		default:
 			ShowWarning( "Received unsupported gender '%d'...\n", sex );
@@ -1644,91 +1677,152 @@ int32 char_make_new_char( struct char_session_data* sd, char* name_, int32 str, 
 	// Check status values
 #if PACKETVER < 20120307
 	// All stats together always have to add up to a total of 30 points
-	if( ( str + agi + vit + int_ + dex + luk ) != 30 ){
+	if( ( data.str + data.agi + data.vit + data.int_ + data.dex + data.luk ) != 30 ){
 		return -2; // invalid input
 	}
 
 	// No status can be below 1
-	if( str < 1 || agi < 1 || vit < 1 || int_ < 1 || dex < 1 || luk < 1 ){
+	if( data.str < 1 || data.agi < 1 || data.vit < 1 || data.int_ < 1 || data.dex < 1 || data.luk < 1 ){
 		return -2; // invalid input
 	}
 
 	// No status can be higher than 9
-	if( str > 9 || agi > 9 || vit > 9 || int_ > 9 || dex > 9 || luk > 9 ){
+	if( data.str > 9 || data.agi > 9 || data.vit > 9 || data.int_ > 9 || data.dex > 9 || data.luk > 9 ){
 		return -2; // invalid input
 	}
 
 	// The status pairs always have to add up to a total of 10 points
-	if( ( str + int_ ) != 10 || ( agi + luk ) != 10 || ( vit + dex ) != 10 ){
+	if( ( data.str + data.int_ ) != 10 || ( data.agi + data.luk ) != 10 || ( data.vit + data.dex ) != 10 ){
 		return -2; // invalid input
 	}
 
-	status_points = 0;
+	data.status_points = 0;
 #else
-	status_points = charserv_config.start_status_points;
+	data.status_points = charserv_config.start_status_points;
 #endif
 
-	// check the number of already existing chars in this account
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT 1 FROM `%s` WHERE `account_id` = '%d'", schema_config.char_db, sd->account_id) )
-		Sql_ShowDebug(sql_handle);
-#ifdef VIP_ENABLE
-	if( Sql_NumRows(sql_handle) >= MAX_CHARS )
-		return -2; // character account limit exceeded
-#else
-	if( Sql_NumRows(sql_handle) >= sd->char_slots )
-		return -2; // character account limit exceeded
-#endif
-
-	// check char slot
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT 1 FROM `%s` WHERE `account_id` = '%d' AND `char_num` = '%d' LIMIT 1", schema_config.char_db, sd->account_id, slot) )
-		Sql_ShowDebug(sql_handle);
-	if( Sql_NumRows(sql_handle) > 0 )
-		return -2; // slot already in use
-
-	// validation success, log result
-	if (charserv_config.log_char) {
-		inter_log_query( "INSERT INTO `%s` (`time`, `char_msg`,`account_id`,`char_num`,`name`,`str`,`agi`,`vit`,`int`,`dex`,`luk`,`hair`,`hair_color`)"
-			"VALUES (FROM_UNIXTIME(%" PRId64 "), '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d')",
-			schema_config.charlog_db, static_cast<int64>( time( nullptr ) ), "make new char", sd->account_id, slot, esc_name, str, agi, vit, int_, dex, luk, hair_style, hair_color );
-	}
+	memcpy( data.start_items, charserv_config.start_items, sizeof( data.start_items ) );
+	data.start_point = charserv_config.start_point[rnd() % charserv_config.start_point_count];
 
 #if PACKETVER >= 20151001
-	if(!(start_job == JOB_NOVICE && (charserv_config.allowed_job_flag&1)) && 
-		!(start_job == JOB_SUMMONER && (charserv_config.allowed_job_flag&2)))
+	if(!(data.job == JOB_NOVICE && (charserv_config.allowed_job_flag&1)) && 
+		!(data.job == JOB_SUMMONER && (charserv_config.allowed_job_flag&2)))
 		return -2; // Invalid job
 
 	// Check for Doram based information.
-	if (start_job == JOB_SUMMONER) { // Check for just this job for now.
-		memset( tmp_start_point, 0, sizeof( tmp_start_point ) );
-		memset(tmp_start_items, 0, MAX_STARTITEM * sizeof(struct startitem));
-		memcpy( tmp_start_point, charserv_config.start_point_doram, sizeof( tmp_start_point ) );
-		memcpy(tmp_start_items, charserv_config.start_items_doram, MAX_STARTITEM * sizeof(struct startitem));
-		start_point_idx = rnd() % charserv_config.start_point_count_doram;
+	if (data.job == JOB_SUMMONER) { // Check for just this job for now.
+		memcpy( data.start_items, charserv_config.start_items_doram, sizeof( data.start_items ) );
+		data.start_point = charserv_config.start_point_doram[rnd() % charserv_config.start_point_count_doram];
 	}
 #endif
 
+	return 0;
+}
+
+/// Adds the character to the database. Runs in a thread.
+/// @return false if nothing of it can be kept
+static bool char_new_char_tosql( Sql* handle, s_new_char& data ){
+	data.error = char_check_char_name_used( handle, data.esc_name );
+
+	if( data.error != 0 ){
+		return true;
+	}
+
+	// If something goes wrong
+	data.error = -2;
+
+	// check the number of already existing chars in this account
+	if( SQL_ERROR == Sql_Query(handle, "SELECT 1 FROM `%s` WHERE `account_id` = '%d'", schema_config.char_db, data.account_id) )
+		Sql_ShowDebug(handle);
+	if( Sql_NumRows(handle) >= data.max_chars )
+		return true; // character account limit exceeded
+
+	// check char slot
+	if( SQL_ERROR == Sql_Query(handle, "SELECT 1 FROM `%s` WHERE `account_id` = '%d' AND `char_num` = '%d' LIMIT 1", schema_config.char_db, data.account_id, data.slot) )
+		Sql_ShowDebug(handle);
+	if( Sql_NumRows(handle) > 0 )
+		return true; // slot already in use
+
 	//Insert the new char entry to the database
-	if( SQL_ERROR == Sql_Query(sql_handle, "INSERT INTO `%s` (`account_id`, `char_num`, `name`, `class`, `zeny`, `status_point`, `str`, `agi`, `vit`, `int`, `dex`, `luk`, `max_hp`, `hp`,"
+	if( SQL_ERROR == Sql_Query(handle, "INSERT INTO `%s` (`account_id`, `char_num`, `name`, `class`, `zeny`, `status_point`, `str`, `agi`, `vit`, `int`, `dex`, `luk`, `max_hp`, `hp`,"
 		"`max_sp`, `sp`, `hair`, `hair_color`, `last_map`, `last_x`, `last_y`, `save_map`, `save_x`, `save_y`, `sex`, `last_instanceid`, `body`) VALUES ("
 		"'%d', '%d', '%s', '%d', '%d',  '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%u', '%u', '%u', '%u', '%d', '%d', '%s', '%d', '%d', '%s', '%d', '%d', '%c', '0', '%d')",
-		schema_config.char_db, sd->account_id , slot, esc_name, start_job, charserv_config.start_zeny, status_points, str, agi, vit, int_, dex, luk,
-		(40 * (100 + vit)/100) , (40 * (100 + vit)/100 ),  (11 * (100 + int_)/100), (11 * (100 + int_)/100), hair_style, hair_color,
-		tmp_start_point[start_point_idx].map, tmp_start_point[start_point_idx].x, tmp_start_point[start_point_idx].y, tmp_start_point[start_point_idx].map, tmp_start_point[start_point_idx].x, tmp_start_point[start_point_idx].y, sex, start_job ) )
+		schema_config.char_db, data.account_id, data.slot, data.esc_name, data.job, charserv_config.start_zeny, data.status_points, data.str, data.agi, data.vit, data.int_, data.dex, data.luk,
+		(40 * (100 + data.vit)/100) , (40 * (100 + data.vit)/100 ),  (11 * (100 + data.int_)/100), (11 * (100 + data.int_)/100), data.hair_style, data.hair_color,
+		data.start_point.map, data.start_point.x, data.start_point.y, data.start_point.map, data.start_point.x, data.start_point.y, data.sex, data.job ) )
 	{
-		Sql_ShowDebug(sql_handle);
-		return -2; //No, stop the procedure!
+		Sql_ShowDebug(handle);
+		return false; //No, stop the procedure!
 	}
 
 	//Retrieve the newly auto-generated char id
-	char_id = (int32)Sql_LastInsertId(sql_handle);
+	uint32 char_id = (uint32)Sql_LastInsertId(handle);
+
 	//Give the char the default items
-	for (k = 0; k <= MAX_STARTITEM && tmp_start_items[k].nameid != 0; k++) {
-		if( SQL_ERROR == Sql_Query(sql_handle, "INSERT INTO `%s` (`char_id`,`nameid`, `amount`, `equip`, `identify`) VALUES ('%d', '%u', '%hu', '%u', '%d')", schema_config.inventory_db, char_id, tmp_start_items[k].nameid, tmp_start_items[k].amount, tmp_start_items[k].pos, 1) )
-			Sql_ShowDebug(sql_handle);
+	for( int32 k = 0; k < MAX_STARTITEM && data.start_items[k].nameid != 0; k++ ){
+		if( SQL_ERROR == Sql_Query(handle, "INSERT INTO `%s` (`char_id`,`nameid`, `amount`, `equip`, `identify`) VALUES ('%d', '%u', '%hu', '%u', '%d')", schema_config.inventory_db, char_id, data.start_items[k].nameid, data.start_items[k].amount, data.start_items[k].pos, 1) )
+			Sql_ShowDebug(handle);
 	}
 
-	ShowInfo("Created char: account: %d, char: %d, slot: %d, name: %s\n", sd->account_id, char_id, slot, name);
-	return char_id;
+	// Only the short data is needed.
+	if( !char_mmo_char_load( handle, char_id, &data.status, false, data.db_sex ) ){
+		return false;
+	}
+
+	data.error = 0;
+
+	return true;
+}
+
+void char_make_new_char( const char_session_data& sd, const char* name_, int32 str, int32 agi, int32 vit, int32 int_, int32 dex, int32 luk, int32 slot, int32 hair_color, int32 hair_style, int16 start_job, int32 sex, std::function<void( int32 error, struct mmo_charstatus* new_char )> done ){
+	std::shared_ptr<s_new_char> data = std::make_shared<s_new_char>();
+
+	data->account_id = sd.account_id;
+#ifdef VIP_ENABLE
+	data->max_chars = MAX_CHARS;
+#else
+	data->max_chars = sd.char_slots;
+#endif
+	safestrncpy( data->name, name_, NAME_LENGTH );
+	normalize_name( data->name, TRIM_CHARS );
+	data->str = str;
+	data->agi = agi;
+	data->vit = vit;
+	data->int_ = int_;
+	data->dex = dex;
+	data->luk = luk;
+	data->slot = slot;
+	data->hair_color = hair_color;
+	data->hair_style = hair_style;
+	data->job = start_job;
+
+	int32 error = char_new_char_check( sd, *data, sex );
+
+	if( error != 0 ){
+		done( error, nullptr );
+		return;
+	}
+
+	Sql_EscapeStringLen( sql_handle, data->esc_name, data->name, strnlen( data->name, NAME_LENGTH ) );
+
+	char_save_run( data->account_id, [data]( Sql* handle ){
+		return char_new_char_tosql( handle, *data );
+	}, [data, done]( bool success ){
+		if( !success || data->error != 0 ){
+			done( data->error != 0 ? data->error : -2, nullptr );
+			return;
+		}
+
+		if( charserv_config.log_char ){
+			inter_log_query( "INSERT INTO `%s` (`time`, `char_msg`,`account_id`,`char_num`,`name`,`str`,`agi`,`vit`,`int`,`dex`,`luk`,`hair`,`hair_color`)"
+				"VALUES (FROM_UNIXTIME(%" PRId64 "), '%s', '%d', '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%d', '%d')",
+				schema_config.charlog_db, static_cast<int64>( time( nullptr ) ), "make new char", data->account_id, data->slot, data->esc_name, data->str, data->agi, data->vit, data->int_, data->dex, data->luk, data->hair_style, data->hair_color );
+		}
+
+		char_mmo_char_loaded( &data->status, false, data->db_sex );
+		ShowInfo( "Created char: account: %d, char: %d, slot: %d, name: %s\n", data->account_id, data->status.char_id, data->slot, data->name );
+		done( 0, &data->status );
+	} );
 }
 
 /*----------------------------------------------------------------------------------------------------------*/
