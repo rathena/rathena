@@ -485,65 +485,104 @@ void mapif_acc_info_ack(int32 fd, int32 u_fd, int32 acc_id, const char* acc_name
 	WFIFOSET(fd,10 + NAME_LENGTH);
 }
 
+/// Character in the answer of an account information request
+struct s_accinfo_char{
+	uint32 account_id;
+	uint32 char_id;
+	int32 char_num;
+	int32 class_;
+	int32 base_level;
+	int32 job_level;
+	bool online;
+	char name[NAME_LENGTH];
+};
+
+/// Reads the characters for an account information request. Runs in a thread
+static bool inter_accinfo_load( Sql* handle, const std::string& condition, std::vector<s_accinfo_char>& characters ){
+	characters.clear();
+
+	if( SQL_ERROR == Sql_Query( handle, "SELECT `account_id`, `char_id`, `char_num`, `class`, `base_level`, `job_level`, `online`, `name` FROM `%s` WHERE %s", schema_config.char_db, condition.c_str() ) ){
+		Sql_ShowDebug( handle );
+		return false;
+	}
+
+	while( SQL_SUCCESS == Sql_NextRow( handle ) ){
+		s_accinfo_char character = {};
+		char* data;
+
+		Sql_GetData( handle, 0, &data, nullptr ); character.account_id = atoi( data );
+		Sql_GetData( handle, 1, &data, nullptr ); character.char_id = atoi( data );
+		Sql_GetData( handle, 2, &data, nullptr ); character.char_num = atoi( data );
+		Sql_GetData( handle, 3, &data, nullptr ); character.class_ = atoi( data );
+		Sql_GetData( handle, 4, &data, nullptr ); character.base_level = atoi( data );
+		Sql_GetData( handle, 5, &data, nullptr ); character.job_level = atoi( data );
+		Sql_GetData( handle, 6, &data, nullptr ); character.online = atoi( data ) != 0;
+		Sql_GetData( handle, 7, &data, nullptr ); safestrncpy( character.name, data, sizeof( character.name ) );
+
+		characters.push_back( character );
+	}
+
+	Sql_FreeResult( handle );
+
+	return true;
+}
+
+/// Asks the login-server for the data of the account
+static void inter_accinfo_login( int32 fd, int32 u_fd, int32 u_aid, uint32 account_id ){
+	if (!account_id || chlogif_req_accinfo(fd, u_fd, u_aid, account_id) != 1) {
+		inter_to_fd(fd, u_fd, u_aid, (char *)msg_txt(213)); // An error occurred, bother your admin about it.
+	}
+}
+
 /**
  * Receive a account_info request from map-serv
  * @author : [Dekamaster/Nightroad]
  * @param fd : map-serv link
  */
 void mapif_parse_accinfo(int32 fd) {
-	int32 u_fd = RFIFOL(fd,2), u_aid = RFIFOL(fd,6), u_group = RFIFOL(fd,10);
-	char query[NAME_LENGTH], query_esq[NAME_LENGTH*2+1];
-	uint32 account_id = 0;
-	char *data;
+	int32 u_fd = RFIFOL(fd,2), u_aid = RFIFOL(fd,6);
+	char query[NAME_LENGTH];
 
 	safestrncpy(query, RFIFOCP(fd,14), NAME_LENGTH);
-	Sql_EscapeString(sql_handle, query_esq, query);
 
-	account_id = atoi(query);
+	uint32 account_id = atoi(query);
 
-	if (account_id < START_ACCOUNT_NUM) {	// is string
-		if ( SQL_ERROR == Sql_Query(sql_handle, "SELECT `account_id`,`name`,`class`,`base_level`,`job_level`,`online` FROM `%s` WHERE `name` LIKE '%s' LIMIT 10", schema_config.char_db, query_esq)
-				|| Sql_NumRows(sql_handle) == 0 ) {
-			if( Sql_NumRows(sql_handle) == 0 ) {
-				inter_to_fd(fd, u_fd, u_aid, (char *)msg_txt(212) ,query); // No matches were found for your criteria, '%s'
-			} else {
-				Sql_ShowDebug(sql_handle);
-				inter_to_fd(fd, u_fd, u_aid, (char *)msg_txt(213)); // An error occurred, bother your admin about it.
-			}
-			Sql_FreeResult(sql_handle);
+	if( account_id >= START_ACCOUNT_NUM ){
+		inter_accinfo_login( fd, u_fd, u_aid, account_id );
+		return;
+	}
+
+	// is string
+	std::string name = query;
+	std::shared_ptr<std::vector<s_accinfo_char>> characters = std::make_shared<std::vector<s_accinfo_char>>();
+
+	char_save_run( 0, [name, characters]( Sql* handle ){
+		char esc_name[NAME_LENGTH*2+1];
+
+		Sql_EscapeString( handle, esc_name, name.c_str() );
+
+		return inter_accinfo_load( handle, "`name` LIKE '" + std::string( esc_name ) + "' LIMIT 10", *characters );
+	}, [fd, u_fd, u_aid, name, characters]( bool success ){
+		// The map-server could be gone after a database thread was finished
+		if( !chmapif_is_connected( fd ) ){
 			return;
-		} else {
-			if( Sql_NumRows(sql_handle) == 1 ) {//we found a perfect match
-				Sql_NextRow(sql_handle);
-				Sql_GetData(sql_handle, 0, &data, nullptr); account_id = atoi(data);
-				Sql_FreeResult(sql_handle);
-			} else {// more than one, listing... [Dekamaster/Nightroad]
-				inter_to_fd(fd, u_fd, u_aid, (char *)msg_txt(214),(int32)Sql_NumRows(sql_handle)); // Your query returned the following %d results, please be more specific...
-				while ( SQL_SUCCESS == Sql_NextRow(sql_handle) ) {
-					int32 class_;
-					int16 base_level, job_level, online;
-					char name[NAME_LENGTH];
+		}
 
-					Sql_GetData(sql_handle, 0, &data, nullptr); account_id = atoi(data);
-					Sql_GetData(sql_handle, 1, &data, nullptr); safestrncpy(name, data, sizeof(name));
-					Sql_GetData(sql_handle, 2, &data, nullptr); class_ = atoi(data);
-					Sql_GetData(sql_handle, 3, &data, nullptr); base_level = atoi(data);
-					Sql_GetData(sql_handle, 4, &data, nullptr); job_level = atoi(data);
-					Sql_GetData(sql_handle, 5, &data, nullptr); online = atoi(data);
+		if( !success ){
+			inter_to_fd(fd, u_fd, u_aid, (char *)msg_txt(213)); // An error occurred, bother your admin about it.
+		}else if( characters->empty() ){
+			inter_to_fd(fd, u_fd, u_aid, (char *)msg_txt(212), name.c_str()); // No matches were found for your criteria, '%s'
+		}else if( characters->size() == 1 ){ //we found a perfect match
+			/* if we have a single match then ask login-server to fetch the `login` record */
+			inter_accinfo_login( fd, u_fd, u_aid, characters->front().account_id );
+		}else{ // more than one, listing... [Dekamaster/Nightroad]
+			inter_to_fd(fd, u_fd, u_aid, (char *)msg_txt(214), static_cast<int32>( characters->size() )); // Your query returned the following %d results, please be more specific...
 
-					inter_to_fd(fd, u_fd, u_aid, (char *)msg_txt(215), account_id, name, job_name(class_), base_level, job_level, online?"Online":"Offline"); // [AID: %d] %s | %s | Level: %d/%d | %s
-				}
-				Sql_FreeResult(sql_handle);
-				return;
+			for( const s_accinfo_char& character : *characters ){
+				inter_to_fd(fd, u_fd, u_aid, (char *)msg_txt(215), character.account_id, character.name, job_name(character.class_), character.base_level, character.job_level, character.online?"Online":"Offline"); // [AID: %d] %s | %s | Level: %d/%d | %s
 			}
 		}
-	}
-
-	/* it will only get here if we have a single match then ask login-server to fetch the `login` record */
-	if (!account_id || chlogif_req_accinfo(fd, u_fd, u_aid, account_id) != 1) {
-		inter_to_fd(fd, u_fd, u_aid, (char *)msg_txt(213)); // An error occurred, bother your admin about it.
-	}
-	return;
+	} );
 }
 
 /**
@@ -566,34 +605,26 @@ void mapif_accinfo_ack( bool success, int32 map_fd, int32 u_fd, int32 u_aid, int
 	inter_to_fd(map_fd, u_fd, u_aid, (char *)msg_txt(223), logincount, lastlogin); // This user has logged in %d times, the last time was at %s
 	inter_to_fd(map_fd, u_fd, u_aid, (char *)msg_txt(224)); // -- Character Details --
 
-	if ( SQL_ERROR == Sql_Query(sql_handle, "SELECT `char_id`, `name`, `char_num`, `class`, `base_level`, `job_level`, `online` FROM `%s` WHERE `account_id` = '%d' ORDER BY `char_num` LIMIT %d", schema_config.char_db, account_id, MAX_CHARS)
-		|| Sql_NumRows(sql_handle) == 0 )
-	{
-		if( Sql_NumRows(sql_handle) == 0 )
-			inter_to_fd(map_fd, u_fd, u_aid, (char *)msg_txt(226)); // This account doesn't have characters.
-		else {
+	std::shared_ptr<std::vector<s_accinfo_char>> characters = std::make_shared<std::vector<s_accinfo_char>>();
+
+	char_save_run( account_id, [account_id, characters]( Sql* handle ){
+		return inter_accinfo_load( handle, "`account_id` = '" + std::to_string( account_id ) + "' ORDER BY `char_num` LIMIT " + std::to_string( MAX_CHARS ), *characters );
+	}, [map_fd, u_fd, u_aid, characters]( bool success2 ){
+		// The map-server could be gone after a database thread was finished
+		if( !chmapif_is_connected( map_fd ) ){
+			return;
+		}
+
+		if( !success2 ){
 			inter_to_fd(map_fd, u_fd, u_aid, (char *)msg_txt(213)); // An error occurred, bother your admin about it.
-			Sql_ShowDebug(sql_handle);
+		}else if( characters->empty() ){
+			inter_to_fd(map_fd, u_fd, u_aid, (char *)msg_txt(226)); // This account doesn't have characters.
 		}
-	} else {
-		while ( SQL_SUCCESS == Sql_NextRow(sql_handle) ) {
-			uint32 char_id, class_;
-			int16 char_num, base_level, job_level, online;
-			char name[NAME_LENGTH];
-			char *data;
 
-			Sql_GetData(sql_handle, 0, &data, nullptr); char_id = atoi(data);
-			Sql_GetData(sql_handle, 1, &data, nullptr); safestrncpy(name, data, sizeof(name));
-			Sql_GetData(sql_handle, 2, &data, nullptr); char_num = atoi(data);
-			Sql_GetData(sql_handle, 3, &data, nullptr); class_ = atoi(data);
-			Sql_GetData(sql_handle, 4, &data, nullptr); base_level = atoi(data);
-			Sql_GetData(sql_handle, 5, &data, nullptr); job_level = atoi(data);
-			Sql_GetData(sql_handle, 6, &data, nullptr); online = atoi(data);
-
-			inter_to_fd(map_fd, u_fd, u_aid, (char *)msg_txt(225), char_num, char_id, name, job_name(class_), base_level, job_level, online?"Online":"Offline"); // [Slot/CID: %d/%d] %s | %s | Level: %d/%d | %s
+		for( const s_accinfo_char& character : *characters ){
+			inter_to_fd(map_fd, u_fd, u_aid, (char *)msg_txt(225), character.char_num, character.char_id, character.name, job_name(character.class_), character.base_level, character.job_level, character.online?"Online":"Offline"); // [Slot/CID: %d/%d] %s | %s | Level: %d/%d | %s
 		}
-	}
-	Sql_FreeResult(sql_handle);
+	} );
 }
 
 /**
