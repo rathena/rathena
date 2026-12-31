@@ -4810,6 +4810,18 @@ static int8 skill_castend_id_check(block_list *src, block_list *target, uint16 s
 			if (target->type == BL_MOB && ((TBL_MOB*)target)->mob_id == MOBID_EMPERIUM)
 				return USESKILL_FAIL_MAX;
 			break;
+		case AM_POTIONPITCHER:
+			if (target->type == BL_PC) {
+				// Can also be used on players of allied guilds, which BCT_SAMEGUILD leaves out
+				inf &= ~BCT_SAMEGUILD;
+			} else if (target->type == BL_HOM) {
+				// Only the caster's homunculus and those of party members
+				inf &= ~BCT_GUILD;
+			} else if (src->type == BL_PC) {
+				// Players can't use it on anything else, for example mercenaries or guardians
+				return USESKILL_FAIL_LEVEL;
+			}
+			break;
 	}
 
 	if (inf && battle_check_target(src, target, inf) <= 0) {
