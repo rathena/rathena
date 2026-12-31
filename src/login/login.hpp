@@ -81,7 +81,7 @@ struct client_hash_node {
 struct Login_Config {
 	uint32 login_ip;                                /// the address to bind to
 	uint16 login_port;                              /// the port to bind to
-	uint32 ipban_cleanup_interval;                  /// interval (in seconds) to clean up expired IP bans
+	
 	uint32 ip_sync_interval;                        /// interval (in minutes) to execute a DNS/IP update (for dynamic IPs)
 	bool log_login;                                 /// whether to log login server actions or not
 	char date_format[32];                           /// date format used in messages
@@ -94,7 +94,6 @@ struct Login_Config {
 	int32 group_id_to_connect;                        /// required group id to connect
 	int32 min_group_id_to_connect;                    /// minimum group id to connect
 
-	bool ipban;                                     /// perform IP blocking (via contents of `ipbanlist`) ?
 	bool dynamic_pass_failure_ban;                  /// automatic IP blocking due to failed login attempts ?
 	uint32 dynamic_pass_failure_ban_interval;       /// how far to scan the loginlog for password failures in minutes
 	uint32 dynamic_pass_failure_ban_limit;          /// number of failures needed to trigger the ipban

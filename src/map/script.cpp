@@ -22941,14 +22941,10 @@ BUILDIN_FUNC(getcharip)
 	/* return the client ip_addr converted for output */
 	if (sd && sd->fd && session[sd->fd])
 	{
-		/* initiliaze */
-		const char *ip_addr = nullptr;
-		uint32 ip;
-
 		/* set ip, ip_addr and convert to ip and push str */
-		ip = session[sd->fd]->client_addr;
-		ip_addr = ip2str(ip, nullptr);
-		script_pushstrcopy(st, ip_addr);
+		uint32 ip = session[sd->fd]->client_addr;
+
+		script_pushstrcopy( st, ip2str( ip ) );
 	}
 	return SCRIPT_CMD_SUCCESS;
 }

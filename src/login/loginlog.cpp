@@ -39,7 +39,7 @@ unsigned long loginlog_failedattempts(uint32 ip, uint32 minutes) {
 		return 0;
 
 	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT count(*) FROM `%s` WHERE `ip` = '%s' AND (`rcode` = '0' OR `rcode` = '1') AND `time` > NOW() - INTERVAL %d MINUTE",
-		log_login_db.c_str(), ip2str(ip,nullptr), minutes) )// how many times failed account? in one ip.
+		log_login_db.c_str(), ip2str(ip), minutes) )// how many times failed account? in one ip.
 		Sql_ShowDebug(sql_handle);
 
 	if( SQL_SUCCESS == Sql_NextRow(sql_handle) )
@@ -73,7 +73,7 @@ void login_log(uint32 ip, const char* username, int32 rcode, const char* message
 
 	retcode = Sql_Query(sql_handle,
 		"INSERT INTO `%s`(`time`,`ip`,`user`,`rcode`,`log`) VALUES (NOW(), '%s', '%s', '%d', '%s')",
-		log_login_db.c_str(), ip2str(ip,nullptr), esc_username, rcode, esc_message);
+		log_login_db.c_str(), ip2str(ip), esc_username, rcode, esc_message);
 
 	if( retcode != SQL_SUCCESS )
 		Sql_ShowDebug(sql_handle);
