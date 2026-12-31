@@ -4396,6 +4396,31 @@ int32 inter_config_read(const char *cfgName)
 /*=======================================
  *  MySQL Init
  *---------------------------------------*/
+// Runs the queries that the server does not have to wait for, nullptr if the main loop does it
+static std::unique_ptr<SqlThreads> map_threads;
+
+void map_sql_query( uint32 key, const char* format, ... ){
+	StringBuf buf;
+	va_list args;
+
+	StringBuf_Init( &buf );
+	va_start( args, format );
+	StringBuf_Vprintf( &buf, format, args );
+	va_end( args );
+
+	if( map_threads != nullptr ){
+		map_threads->query( key, StringBuf_Value( &buf ) );
+	}else if( SQL_ERROR == Sql_QueryStr( mmysql_handle, StringBuf_Value( &buf ) ) ){
+		Sql_ShowDebug( mmysql_handle );
+	}
+}
+
+void map_sql_wait(){
+	if( map_threads != nullptr ){
+		map_threads->wait();
+	}
+}
+
 int32 map_sql_init(void)
 {
 	// main db connection
@@ -4422,12 +4447,22 @@ int32 map_sql_init(void)
 		if ( SQL_ERROR == Sql_SetEncoding(qsmysql_handle, default_codepage.c_str()) )
 			Sql_ShowDebug(qsmysql_handle);
 	}
+
+	if( sql_threads > 0 ){
+		map_threads = std::make_unique<SqlThreads>( "database" );
+
+		if( !map_threads->start( sql_threads, { map_server_ip, static_cast<uint16>( map_server_port ), map_server_id, map_server_pw, map_server_db, default_codepage } ) ){
+			map_threads = nullptr;
+		}
+	}
+
 	return 0;
 }
 
 int32 map_sql_close(void)
 {
 	ShowStatus("Close Map DB Connection....\n");
+	map_threads = nullptr;
 	Sql_Free(mmysql_handle);
 	Sql_Free(qsmysql_handle);
 	mmysql_handle = nullptr;

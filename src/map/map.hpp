@@ -1319,6 +1319,13 @@ extern int32 db_use_sqldbs;
 #include <common/sql.hpp>
 
 extern Sql* mmysql_handle;
+
+/// Runs a query without a result in an own thread. The query is constructed as if it was sprintf.
+/// Queries with the same key run in the order they were added.
+void map_sql_query( uint32 key, const char* format, ... );
+/// Waits until all queries that were added with map_sql_query are finished.
+void map_sql_wait();
+
 extern Sql* qsmysql_handle;
 extern Sql* logmysql_handle;
 #endif
