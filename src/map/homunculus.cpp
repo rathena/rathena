@@ -513,7 +513,7 @@ int32 hom_levelup(homun_data *hd)
 
 	hom.level++;
 	// 1 skill point every 3 levels, or every 2 levels from level 100
-	if (hom.level < 100 ? hom.level % 3 == 0 : hom.level % 2 == 1)
+	if (hom.level < 100 ? hom.level % 3 == 0 : hom.level % 2 != 0)
 		hom.skillpts++;
 
 	hom.exp -= hd->exp_next;
