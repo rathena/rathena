@@ -68,6 +68,10 @@ uint32 Sql_GetError( Sql* self ){
 	return mysql_errno( &self->handle );
 }
 
+uint64 Sql_ConnectionId( Sql* self ){
+	return mysql_thread_id( &self->handle );
+}
+
 static int32 Sql_P_Keepalive(Sql* self);
 
 /**

@@ -9,6 +9,8 @@
 
 // Time without a job after which the connection is checked, has to be shorter than the wait_timeout of the database
 static constexpr std::chrono::minutes SQL_PING_INTERVAL( 5 );
+// How often a job is repeated if the connection is lost again and again
+static constexpr int32 SQL_CONNECTION_ATTEMPTS = 10;
 
 // Finished jobs whose done function has to be called by the main thread
 static std::mutex done_mutex;
@@ -81,20 +83,38 @@ void SqlThreads::stop(){
 	}
 }
 
-void SqlThreads::run( uint32 key, job_func job, done_func done ){
+void SqlThreads::add( uint32 key, Job job ){
 	Worker& worker = *this->workers[key % this->workers.size()];
 
-	if( done != nullptr ){
+	if( job.done != nullptr || job.saved != nullptr ){
 		done_count++;
 	}
+
+	job.added = ThreadMetric::clock::now();
 
 	{
 		std::lock_guard<std::mutex> lock( worker.mutex );
 
-		worker.jobs.push_back( { std::move( job ), std::move( done ), ThreadMetric::clock::now() } );
+		worker.jobs.push_back( std::move( job ) );
 		worker.jobs_added++;
 	}
 	worker.work.notify_one();
+}
+
+void SqlThreads::run( uint32 key, job_func job, done_func done ){
+	Job entry = {};
+
+	entry.job = std::move( job );
+	entry.done = std::move( done );
+	this->add( key, std::move( entry ) );
+}
+
+void SqlThreads::save( uint32 key, save_func job, saved_func done ){
+	Job entry = {};
+
+	entry.save = std::move( job );
+	entry.saved = std::move( done );
+	this->add( key, std::move( entry ) );
 }
 
 void SqlThreads::query( uint32 key, std::string query ){
@@ -161,6 +181,100 @@ size_t SqlThreads::done_expected(){
 	return done_count;
 }
 
+void SqlThreads::run_job( Worker& worker, Job& job ){
+	ThreadMetric::clock::time_point started = ThreadMetric::clock::now();
+
+	job.job( worker.handle );
+	this->metric.add( job.added, started );
+	// Everything that belongs to the job is released before it counts as finished
+	job.job = nullptr;
+
+	if( job.done != nullptr ){
+		std::lock_guard<std::mutex> done_lock( done_mutex );
+
+		done_list.push_back( std::move( job.done ) );
+	}
+}
+
+/// Runs some of the jobs in one transaction
+/// @return false if a job failed, then nothing was changed
+bool SqlThreads::run_transaction( Sql* handle, std::vector<Job>& jobs, size_t first, size_t count ){
+	uint64 connection = Sql_ConnectionId( handle );
+
+	// Without the locks for gaps of the default level the threads do not get in the way of each other
+	if( SQL_ERROR == Sql_QueryStr( handle, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED" ) || SQL_ERROR == Sql_QueryStr( handle, "START TRANSACTION" ) ){
+		Sql_ShowDebug( handle );
+		return false;
+	}
+
+	for( size_t i = first; i < first + count; i++ ){
+		if( !jobs[i].save( handle ) ){
+			Sql_QueryStr( handle, "ROLLBACK" );
+			return false;
+		}
+	}
+
+	if( SQL_ERROR == Sql_QueryStr( handle, "COMMIT" ) ){
+		Sql_ShowDebug( handle );
+		return false;
+	}
+
+	// The connection was lost and opened again, so the first part of the transaction is lost
+	return Sql_ConnectionId( handle ) == connection;
+}
+
+void SqlThreads::run_saves( Worker& worker, std::vector<Job>& jobs ){
+	ThreadMetric::clock::time_point started = ThreadMetric::clock::now();
+	std::vector<bool> success( jobs.size(), false );
+
+	if( this->transaction_jobs == 0 ){
+		for( size_t i = 0; i < jobs.size(); i++ ){
+			success[i] = jobs[i].save( worker.handle );
+		}
+	}else if( this->run_transaction( worker.handle, jobs, 0, jobs.size() ) ){
+		success.assign( jobs.size(), true );
+	}else{
+		// One job must not prevent the others from being saved. This also repeats a job that was in conflict with another thread.
+		for( size_t i = 0; i < jobs.size(); i++ ){
+			for( int32 attempt = 0; attempt < SQL_CONNECTION_ATTEMPTS; attempt++ ){
+				uint64 connection = Sql_ConnectionId( worker.handle );
+
+				success[i] = this->run_transaction( worker.handle, jobs, i, 1 );
+
+				if( success[i] ){
+					break;
+				}
+
+				// Opens the connection again if it was lost
+				Sql_Ping( worker.handle );
+
+				if( Sql_ConnectionId( worker.handle ) == connection ){
+					// The job itself failed
+					break;
+				}
+			}
+		}
+	}
+
+	for( Job& job : jobs ){
+		this->metric.add( job.added, started );
+		// Everything that belongs to the job is released before it counts as finished
+		job.save = nullptr;
+		// The time of the database is only counted once
+		started = ThreadMetric::clock::now();
+	}
+
+	std::lock_guard<std::mutex> done_lock( done_mutex );
+
+	for( size_t i = 0; i < jobs.size(); i++ ){
+		if( jobs[i].saved != nullptr ){
+			done_list.push_back( [saved = std::move( jobs[i].saved ), result = static_cast<bool>( success[i] )](){
+				saved( result );
+			} );
+		}
+	}
+}
+
 void SqlThreads::work( Worker& worker ){
 	std::unique_lock<std::mutex> lock( worker.mutex );
 
@@ -179,26 +293,24 @@ void SqlThreads::work( Worker& worker ){
 			continue;
 		}
 
-		Job job = std::move( worker.jobs.front() );
+		std::vector<Job> jobs;
 
-		worker.jobs.pop_front();
+		// Only jobs that are already waiting are combined, so no job waits for later ones
+		do{
+			jobs.push_back( std::move( worker.jobs.front() ) );
+			worker.jobs.pop_front();
+		}while( jobs.back().save != nullptr && jobs.size() < this->transaction_jobs && !worker.jobs.empty() && worker.jobs.front().save != nullptr );
+
 		lock.unlock();
 
-		ThreadMetric::clock::time_point started = ThreadMetric::clock::now();
-
-		job.job( worker.handle );
-		this->metric.add( job.added, started );
-		// Everything that belongs to the job is released before it counts as finished
-		job.job = nullptr;
-
-		if( job.done != nullptr ){
-			std::lock_guard<std::mutex> done_lock( done_mutex );
-
-			done_list.push_back( std::move( job.done ) );
+		if( jobs.front().save != nullptr ){
+			this->run_saves( worker, jobs );
+		}else{
+			this->run_job( worker, jobs.front() );
 		}
 
 		lock.lock();
-		worker.jobs_finished++;
+		worker.jobs_finished += jobs.size();
 		worker.finished.notify_all();
 	}
 

@@ -73,6 +73,9 @@ struct Sql* Sql_Malloc(void);
 /// Retrieves the last error number.
 uint32 Sql_GetError( Sql* self );
 
+/// Number of the connection in the database. It changes if the connection was lost and opened again.
+uint64 Sql_ConnectionId( Sql* self );
+
 
 
 /// Establishes a connection.

@@ -41,6 +41,10 @@ public:
 	using job_func = std::function<void( Sql* handle )>;
 	/// Runs in the main thread after the job.
 	using done_func = std::function<void()>;
+	/// Like job_func, but returns whether everything was successful
+	using save_func = std::function<bool( Sql* handle )>;
+	/// Runs in the main thread after the job. Without success nothing of the job was changed, if transactions are used.
+	using saved_func = std::function<void( bool success )>;
 
 	/// @param name_: Name of the threads, up to 15 characters. Has to be a string literal.
 	explicit SqlThreads( const char* name_ );
@@ -49,6 +53,10 @@ public:
 	SqlThreads( const SqlThreads& ) = delete;
 	SqlThreads& operator=( const SqlThreads& ) = delete;
 
+	/// Has to be called before the start. Jobs that were added with save are combined to transactions, because the database has to
+	/// wait for the disk only once for each of them. This only works if all tables that the jobs use support transactions.
+	/// @param max_jobs: Maximum number of jobs in a transaction, 0 = no transactions
+	void set_transactions( size_t max_jobs ){ this->transaction_jobs = max_jobs; }
 	/// Connects to the database and starts the threads.
 	/// @return false if a connection failed, then no thread is running
 	bool start( size_t count, const s_sql_login& login );
@@ -62,6 +70,9 @@ public:
 	void run( uint32 key, job_func job, done_func done = nullptr );
 	/// Adds a query without a result. Errors are shown in the console.
 	void query( uint32 key, std::string query );
+	/// Adds a job that can share a transaction with other jobs. If one of them fails, all of them are rolled back and each runs again
+	/// alone, so a job has to be able to run twice. It can not start or end a transaction.
+	void save( uint32 key, save_func job, saved_func done );
 	/// Waits until all jobs that were added so far are finished. Their done functions are not called by this.
 	void wait();
 	/// Waits until all jobs with this key that were added so far are finished.
@@ -76,6 +87,9 @@ private:
 	struct Job{
 		job_func job;
 		done_func done;
+		// Only for jobs that were added with save
+		save_func save;
+		saved_func saved;
 		ThreadMetric::clock::time_point added;
 	};
 	struct Worker{
@@ -91,10 +105,15 @@ private:
 	};
 
 	void work( Worker& worker );
+	void add( uint32 key, Job job );
+	void run_job( Worker& worker, Job& job );
+	void run_saves( Worker& worker, std::vector<Job>& jobs );
+	bool run_transaction( Sql* handle, std::vector<Job>& jobs, size_t first, size_t count );
 	void wait_worker( Worker& worker );
 
 	const char* const name;
 	ThreadMetric metric;
+	size_t transaction_jobs = 0;
 	std::vector<std::unique_ptr<Worker>> workers;
 };
 
