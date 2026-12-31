@@ -98,17 +98,19 @@ void vending_vendinglistreq(map_session_data* sd, int32 id)
 }
 
 /**
- * Calculates taxes for vending
- * @param sd: Vender
- * @param zeny: Total amount to tax
- * @return Total amount after taxes
+ * Calculates how much zeny the vender receives for an item after taxes
+ * Officially the tax depends on the price of a single item and not on the total of the purchase
+ * @param price: Price of a single item
+ * @param amount: Amount of items sold
+ * @return Total zeny for all sold items after taxes
  */
-static double vending_calc_tax(map_session_data *sd, double zeny)
+static int64 vending_calc_tax( int64 price, int16 amount )
 {
-	if (battle_config.vending_tax && zeny >= battle_config.vending_tax_min)
-		zeny -= zeny * (battle_config.vending_tax / 10000.);
+	if( price >= battle_config.vending_tax_min ){
+		price -= price * battle_config.vending_tax / 10000;
+	}
 
-	return zeny;
+	return price * amount;
 }
 
 /**
@@ -124,6 +126,7 @@ void vending_purchasereq(map_session_data* sd, int32 aid, int32 uid, const uint8
 {
 	int32 i, j, cursor, w, new_ = 0, blank, vend_list[MAX_VENDING];
 	double z;
+	int64 received = 0; // zeny the vender receives after taxes
 	struct s_vending vending[MAX_VENDING]; // against duplicate packets
 	map_session_data* vsd = map_id2sd(aid);
 
@@ -175,7 +178,8 @@ void vending_purchasereq(map_session_data* sd, int32 aid, int32 uid, const uint8
 			clif_buyvending( *sd, idx, amount, PURCHASEMC_NO_ZENY ); // you don't have enough zeny
 			return;
 		}
-		if( z + (double)vsd->status.zeny > (double)MAX_ZENY ) {
+		received += vending_calc_tax( vsd->vending[j].value, amount );
+		if( received + vsd->status.zeny > MAX_ZENY ) {
 			clif_buyvending( *sd, idx, vsd->vending[j].amount, PURCHASEMC_OUT_OF_STOCK ); // too much zeny = overflow
 			return;
 
@@ -215,19 +219,16 @@ void vending_purchasereq(map_session_data* sd, int32 aid, int32 uid, const uint8
 
 	pc_payzeny(sd, (int32)z, LOG_TYPE_VENDING, vsd->status.char_id);
 	achievement_update_objective(sd, AG_SPEND_ZENY, 1, (int32)z);
-	z = vending_calc_tax(sd, z);
-	pc_getzeny(vsd, (int32)z, LOG_TYPE_VENDING, sd->status.char_id);
+	pc_getzeny(vsd, (int32)received, LOG_TYPE_VENDING, sd->status.char_id);
 
 	for( i = 0; i < count; i++ ) {
 		int16 amount = *(uint16*)(data + 4*i + 0);
 		int16 idx    = *(uint16*)(data + 4*i + 2);
 		idx -= 2;
-		z = 0.; // zeny counter
 
 		// vending item
 		pc_additem(sd, &vsd->cart.u.items_cart[idx], amount, LOG_TYPE_VENDING);
 		vsd->vending[vend_list[i]].amount -= amount;
-		z += ((double)vsd->vending[vend_list[i]].value * (double)amount);
 
 		if( vsd->vending[vend_list[i]].amount ) {
 			if( Sql_Query( mmysql_handle, "UPDATE `%s` SET `amount` = %d WHERE `vending_id` = %d and `cartinventory_id` = %d", vending_items_table, vsd->vending[vend_list[i]].amount, vsd->vender_id, vsd->cart.u.items_cart[idx].id ) != SQL_SUCCESS ) {
@@ -240,8 +241,7 @@ void vending_purchasereq(map_session_data* sd, int32 aid, int32 uid, const uint8
 		}
 
 		pc_cart_delitem(vsd, idx, amount, 0, LOG_TYPE_VENDING);
-		z = vending_calc_tax(sd, z);
-		clif_vendingreport( *vsd, idx, amount, sd->status.char_id, (int32)z );
+		clif_vendingreport( *vsd, idx, amount, sd->status.char_id, (int32)vending_calc_tax( vsd->vending[vend_list[i]].value, amount ) );
 
 		//print buyer's name
 		if( battle_config.buyer_name ) {
