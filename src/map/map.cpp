@@ -9,6 +9,7 @@
 #include <config/core.hpp>
 
 #include <common/cbasetypes.hpp>
+#include <common/consolethread.hpp>
 #include <common/cli.hpp>
 #include <common/core.hpp>
 #include <common/ers.hpp>
@@ -4202,6 +4203,8 @@ int32 map_config_read(const char *cfgName)
 			enable_spy = config_switch(w2);
 		else if (strcmpi(w1, "use_grf") == 0)
 			enable_grf = config_switch(w2);
+		else if( strcmpi( w1, "console_thread" ) == 0 )
+			console_thread_enabled = config_switch( w2 ) != 0;
 		else if (strcmpi(w1, "console_msg_log") == 0)
 			console_msg_log = atoi(w2);//[Ind]
 		else if (strcmpi(w1, "console_log_filepath") == 0)

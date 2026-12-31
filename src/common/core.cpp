@@ -12,6 +12,7 @@
 #include "database.hpp"
 #include "ers.hpp"
 #include "socket.hpp"
+#include "consolethread.hpp"
 #include "sqlthreads.hpp"
 #include "threads.hpp"
 #include "timer.hpp"
@@ -438,6 +439,8 @@ int32 Core::start( int32 argc, char **argv ){
 		this->set_status( e_core_status::RUNNING );
 #ifndef MINICORE
 		if( !this->m_run_once ){
+			console_thread_start();
+
 			// Main runtime cycle
 			while( this->get_status() == e_core_status::RUNNING ){
 				t_tick start = gettick_nocache();

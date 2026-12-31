@@ -6,6 +6,7 @@
 #include <cstdlib> // atexit
 #include <ctime>
 #include <mutex>
+#include <string>
 
 #ifdef WIN32
 	#include "winapi.hpp"
@@ -666,12 +667,69 @@ char timestamp_format[20] = ""; //For displaying Timestamps
 // Keeps the lines of several threads apart. Recursive, because messages can be shown while another one is prepared.
 static std::recursive_mutex showmsg_mutex;
 
+// Function that gets the messages instead of the console
+static bool (*showmsg_writer)( showmsg_target target, const std::string& text ) = nullptr;
+static void (*showmsg_flush)() = nullptr;
+
+void showmsg_set_writer( bool (*writer)( showmsg_target target, const std::string& text ), void (*flush)() ){
+	std::lock_guard<std::recursive_mutex> lock( showmsg_mutex );
+
+	showmsg_writer = writer;
+	showmsg_flush = flush;
+}
+
+void showmsg_write( showmsg_target target, const std::string& text ){
+	if( target == SHOWMSG_LOGFILE ){
+		FILE* log = fopen( console_log_filepath, "a+" );
+
+		if( log != nullptr ){
+			fputs( text.c_str(), log );
+			fclose( log );
+		}
+	}else if( target == SHOWMSG_STDERR ){
+		FPRINTF( STDERR, "%s", text.c_str() );
+		FFLUSH( STDERR );
+	}else{
+		FPRINTF( STDOUT, "%s", text.c_str() );
+		FFLUSH( STDOUT );
+	}
+}
+
+/// Hands the text over to the thread for the console or writes it directly
+static void showmsg_output( showmsg_target target, const std::string& text ){
+	if( showmsg_writer == nullptr || !showmsg_writer( target, text ) ){
+		showmsg_write( target, text );
+	}
+}
+
+/// Appends the formatted text
+static void showmsg_format( std::string& text, const char* format, va_list ap ){
+	va_list copy;
+
+	va_copy( copy, ap );
+	int32 len = vsnprintf( nullptr, 0, format, copy );
+	va_end( copy );
+
+	if( len <= 0 ){
+		return;
+	}
+
+	size_t offset = text.size();
+
+	// One more for the terminating zero
+	text.resize( offset + len + 1 );
+	va_copy( copy, ap );
+	vsnprintf( &text[offset], static_cast<size_t>( len ) + 1, format, copy );
+	va_end( copy );
+	text.resize( offset + len );
+}
+
 int32 _vShowMessage(enum msg_type flag, const char *string, va_list ap)
 {
 	std::lock_guard<std::recursive_mutex> lock( showmsg_mutex );
-	va_list apcopy;
 	char prefix[100];
 #if defined(DEBUGLOGMAP) || defined(DEBUGLOGCHAR) || defined(DEBUGLOGLOGIN)
+	va_list apcopy;
 	FILE *fp;
 #endif
 	
@@ -693,24 +751,23 @@ int32 _vShowMessage(enum msg_type flag, const char *string, va_list ap)
 		( flag == MSG_WARNING && console_msg_log&1 ) ||
 		( ( flag == MSG_ERROR || flag == MSG_SQL ) && console_msg_log&2 ) ||
 		( flag == MSG_DEBUG && console_msg_log&4 ) ) {//[Ind]
-		FILE *log = nullptr;
-		if( (log = fopen(console_log_filepath, "a+")) ) {
-			char timestring[255];
-			time_t curtime;
-			time(&curtime);
-			strftime(timestring, 254, "%m/%d/%Y %H:%M:%S", localtime(&curtime));
-			fprintf(log,"(%s) [ %s ] : ",
-				timestring,
-				flag == MSG_WARNING ? "Warning" :
-				flag == MSG_ERROR ? "Error" :
-				flag == MSG_SQL ? "SQL Error" :
-				flag == MSG_DEBUG ? "Debug" :
-				"Unknown");
-			va_copy(apcopy, ap);
-			vfprintf(log,string,apcopy);
-			va_end(apcopy);
-			fclose(log);
-		}
+		char timestring[255];
+		time_t curtime;
+		time(&curtime);
+		strftime(timestring, 254, "%m/%d/%Y %H:%M:%S", localtime(&curtime));
+
+		std::string text = "(";
+
+		text += timestring;
+		text += ") [ ";
+		text += flag == MSG_WARNING ? "Warning" :
+			flag == MSG_ERROR ? "Error" :
+			flag == MSG_SQL ? "SQL Error" :
+			flag == MSG_DEBUG ? "Debug" :
+			"Unknown";
+		text += " ] : ";
+		showmsg_format( text, string, ap );
+		showmsg_output( SHOWMSG_LOGFILE, text );
 	}
 	if(
 	    (flag == MSG_INFORMATION && msg_silent&1) ||
@@ -761,20 +818,24 @@ int32 _vShowMessage(enum msg_type flag, const char *string, va_list ap)
 			return 1;
 	}
 
-	if (flag == MSG_ERROR || flag == MSG_FATALERROR || flag == MSG_SQL)
-	{	//Send Errors to StdErr [Skotlex]
-		FPRINTF(STDERR, "%s ", prefix);
-		va_copy(apcopy, ap);
-		VFPRINTF(STDERR, string, apcopy);
-		va_end(apcopy);
-		FFLUSH(STDERR);
-	} else {
-		if (flag != MSG_NONE)
-			FPRINTF(STDOUT, "%s ", prefix);
-		va_copy(apcopy, ap);
-		VFPRINTF(STDOUT, string, apcopy);
-		va_end(apcopy);
-		FFLUSH(STDOUT);
+	std::string text;
+
+	if( flag != MSG_NONE ){
+		text = prefix;
+		text += " ";
+	}
+
+	showmsg_format( text, string, ap );
+
+	if( flag == MSG_FATALERROR && showmsg_flush != nullptr ){
+		// The process could end at any time now
+		showmsg_flush();
+		showmsg_write( SHOWMSG_STDERR, text );
+	}else if( flag == MSG_ERROR || flag == MSG_FATALERROR || flag == MSG_SQL ){
+		//Send Errors to StdErr [Skotlex]
+		showmsg_output( SHOWMSG_STDERR, text );
+	}else{
+		showmsg_output( SHOWMSG_STDOUT, text );
 	}
 
 #if defined(DEBUGLOGMAP) || defined(DEBUGLOGCHAR) || defined(DEBUGLOGLOGIN)

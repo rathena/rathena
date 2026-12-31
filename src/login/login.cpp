@@ -9,6 +9,7 @@
 #include <string>
 #include <unordered_map>
 
+#include <common/consolethread.hpp>
 #include <common/cli.hpp>
 #include <common/core.hpp>
 #include <common/malloc.hpp>
@@ -709,6 +710,8 @@ bool login_config_read(const char* cfgName, bool normal) {
 			if( msg_silent ) /* only bother if we actually have this enabled */
 				ShowInfo("Console Silent Setting: %d\n", atoi(w2));
 		}
+		else if( strcmpi( w1, "console_thread" ) == 0 )
+			console_thread_enabled = config_switch( w2 ) != 0;
 		else if (strcmpi(w1, "console_msg_log") == 0)
 			console_msg_log = atoi(w2);
 		else if  (strcmpi(w1, "console_log_filepath") == 0)
