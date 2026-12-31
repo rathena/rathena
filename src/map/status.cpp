@@ -2466,7 +2466,7 @@ uint16 status_base_atk(const block_list *bl, const struct status_data *status, i
 	switch (bl->type) {
 		case BL_HOM:
 #ifdef RENEWAL
-			str = 2 * level + status_get_homstr(bl);
+			str = 3 * (level + status_get_homstr(bl));
 #else
 			dstr = str / 10;
 			str += dstr*dstr;
@@ -2528,7 +2528,7 @@ uint16 status_base_atk_min( const block_list* bl, const status_data* status, int
 		case BL_ELEM:
 			return status->rhw.atk * 80 / 100;
 		case BL_HOM:
-			return (status_get_homstr(bl) + status_get_homdex(bl)) / 5;
+			return (status_get_homluk(bl) + status_get_homstr(bl) + status_get_homdex(bl)) / 5;
 		default:
 			return status->rhw.atk;
 	}
@@ -2547,7 +2547,7 @@ uint16 status_base_atk_max( const block_list* bl, const status_data* status, int
 		case BL_ELEM:
 			return status->rhw.atk * 120 / 100;
 		case BL_HOM:
-			return (status_get_homluk(bl) + status_get_homstr(bl) + status_get_homdex(bl)) / 3;
+			return (status_get_homluk(bl) + status_get_homstr(bl) + status_get_homdex(bl)) / 2;
 		default:
 			return status->rhw.atk2;
 	}
@@ -2565,7 +2565,7 @@ uint16 status_base_matk_min( const block_list* bl, const status_data* status, in
 		case BL_ELEM:
 			return status->int_ + level + status->rhw.matk * 70 / 100;
 		case BL_HOM:
-			return status_get_homint(bl) + level + (status_get_homint(bl) + status_get_homdex(bl)) / 5;
+			return 3 * (level + status_get_homint(bl)) + (status_get_homluk(bl) + status_get_homint(bl) + status_get_homdex(bl)) / 5;
 		case BL_PC:
 		default:
 			return status->int_ + (status->int_ / 2) + (status->dex / 5) + (status->luk / 3) + (level / 4) + 5 * status->spl;
@@ -2584,7 +2584,7 @@ uint16 status_base_matk_max( const block_list* bl, const status_data* status, in
 		case BL_ELEM:
 			return status->int_ + level + status->rhw.matk * 130 / 100;
 		case BL_HOM:
-			return status_get_homint(bl) + level + (status_get_homluk(bl) + status_get_homint(bl) + status_get_homdex(bl)) / 3;
+			return 3 * (level + status_get_homint(bl)) + (status_get_homluk(bl) + status_get_homint(bl) + status_get_homdex(bl)) / 2;
 		case BL_PC:
 		default:
 			return status->int_ + (status->int_ / 2) + (status->dex / 5) + (status->luk / 3) + (level / 4) + 5 * status->spl;
@@ -5972,6 +5972,14 @@ void status_calc_bl_main(block_list& bl, std::bitset<SCB_MAX> flag)
 		status->batk += temp;
 
 		status->batk = status_calc_batk(&bl, sc, status->batk);
+
+#ifdef RENEWAL
+		// The random ATK of homunculi also depends on their stats
+		if (bl.type == BL_HOM) {
+			status->rhw.atk = status_base_atk_min(&bl, status, lv);
+			status->rhw.atk2 = status_base_atk_max(&bl, status, lv);
+		}
+#endif
 	}
 
 	if(flag[SCB_WATK]) {
