@@ -11911,7 +11911,7 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 
 			val2 = 3 * val1; // AGI and DEX Reduction
 			val3 = 40 + 10 * val1; // Movement Speed Reduction
-			val4 = min( 100, 10 + status_get_int( src ) / 10 + ( s_sd ? s_sd->status.job_level : 50 ) / 2 ); // FLEE, DEF and MDEF Reduction
+			val4 = min( 100, 10 + status_get_int( src ) / 10 + ( s_sd != nullptr ? s_sd->status.job_level : 50 ) / 2 ); // FLEE, DEF and MDEF Reduction
 			break;
 		}
 		case SC_FREEZE_SP:
