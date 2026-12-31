@@ -7961,7 +7961,7 @@ static defType status_calc_mdef(block_list *bl, status_change *sc, int32 mdef)
 		mdef += mdef * sc->getSCE(SC_NEUTRALBARRIER)->val2 / 100;
 	if(sc->getSCE(SC_ANALYZE))
 		mdef -= mdef * ( 14 * sc->getSCE(SC_ANALYZE)->val1 ) / 100;
-	if( sc->getSCE(SC_MARSHOFABYSS) )
+	if( sc->hasSCE(SC_MARSHOFABYSS) )
 		mdef -= mdef * sc->getSCE(SC_MARSHOFABYSS)->val4 / 100;
 	if(sc->getSCE(SC_SYMPHONYOFLOVER))
 		mdef += mdef * sc->getSCE(SC_SYMPHONYOFLOVER)->val3 / 100;
