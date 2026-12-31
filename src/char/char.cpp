@@ -146,7 +146,7 @@ static std::vector<const char*> char_save_tables(){
 		schema_config.skill_db, schema_config.memo_db, schema_config.friend_db, schema_config.hotkey_db, schema_config.mercenary_owner_db,
 		schema_config.mercenary_db, schema_config.skillcooldown_mercenary_db, schema_config.homunculus_db, schema_config.skill_homunculus_db,
 		schema_config.skillcooldown_homunculus_db, schema_config.elemental_db, schema_config.pet_db, schema_config.char_reg_num_table,
-		schema_config.char_reg_str_table, schema_config.mail_db, schema_config.scdata_db, schema_config.skillcooldown_db, schema_config.bonus_script_db, schema_config.quest_db,
+		schema_config.char_reg_str_table, schema_config.acc_reg_num_table, schema_config.acc_reg_str_table, schema_config.mail_db, schema_config.scdata_db, schema_config.skillcooldown_db, schema_config.bonus_script_db, schema_config.quest_db,
 		schema_config.achievement_table };
 
 	for( const auto& storage : interServerDb ){
@@ -261,6 +261,38 @@ void char_save_run_char( uint32 char_id, SqlThreads::save_func save, SqlThreads:
 		// It keeps the order with every account
 		char_save_run_after_all( 0, std::move( save ), std::move( done ) );
 	}
+}
+
+bool char_save_transaction( Sql* handle, const std::function<bool()>& func ){
+	static thread_local bool active = false;
+
+	// It is already part of a transaction
+	if( active || ( save_threads != nullptr && save_threads->transactions() ) ){
+		return func();
+	}
+
+	if( SQL_ERROR == Sql_QueryStr( handle, "START TRANSACTION" ) ){
+		Sql_ShowDebug( handle );
+		return false;
+	}
+
+	active = true;
+
+	bool success = func();
+
+	active = false;
+
+	if( !success ){
+		Sql_QueryStr( handle, "ROLLBACK" );
+		return false;
+	}
+
+	if( SQL_ERROR == Sql_QueryStr( handle, "COMMIT" ) ){
+		Sql_ShowDebug( handle );
+		return false;
+	}
+
+	return true;
 }
 
 void char_save_query( uint32 account_id, std::string query ){

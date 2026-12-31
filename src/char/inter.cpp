@@ -601,10 +601,13 @@ void mapif_accinfo_ack( bool success, int32 map_fd, int32 u_fd, int32 u_aid, int
  * @param val either str or int, depending on type
  * @param type false when int, true otherwise
  **/
-void inter_savereg(uint32 account_id, uint32 char_id, const char *key, uint32 index, int64 int_value, const char* string_value, bool is_string)
+static void inter_savereg(uint32 account_id, uint32 char_id, const char *key, uint32 index, int64 int_value, const char* string_value, bool is_string, std::vector<std::string>& queries )
 {
 	char esc_val[254*2+1];
 	char esc_key[32*2+1];
+	StringBuf buf;
+
+	StringBuf_Init( &buf );
 
 	Sql_EscapeString(sql_handle, esc_key, key);
 	if( is_string && string_value ) {
@@ -619,207 +622,139 @@ void inter_savereg(uint32 account_id, uint32 char_id, const char *key, uint32 in
 	} else if ( key[0] == '#' ) { // local account reg
 		if( is_string ) {
 			if( string_value ) {
-				if( SQL_ERROR == Sql_Query(sql_handle, "REPLACE INTO `%s` (`account_id`,`key`,`index`,`value`) VALUES ('%" PRIu32 "','%s','%" PRIu32 "','%s')", schema_config.acc_reg_str_table, account_id, esc_key, index, esc_val) )
-					Sql_ShowDebug(sql_handle);
+				StringBuf_Printf( &buf, "REPLACE INTO `%s` (`account_id`,`key`,`index`,`value`) VALUES ('%" PRIu32 "','%s','%" PRIu32 "','%s')", schema_config.acc_reg_str_table, account_id, esc_key, index, esc_val );
 			} else {
-				if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `account_id` = '%" PRIu32 "' AND `key` = '%s' AND `index` = '%" PRIu32 "' LIMIT 1", schema_config.acc_reg_str_table, account_id, esc_key, index) )
-					Sql_ShowDebug(sql_handle);
+				StringBuf_Printf( &buf, "DELETE FROM `%s` WHERE `account_id` = '%" PRIu32 "' AND `key` = '%s' AND `index` = '%" PRIu32 "' LIMIT 1", schema_config.acc_reg_str_table, account_id, esc_key, index );
 			}
 		} else {
 			if( int_value ) {
-				if( SQL_ERROR == Sql_Query(sql_handle, "REPLACE INTO `%s` (`account_id`,`key`,`index`,`value`) VALUES ('%" PRIu32 "','%s','%" PRIu32 "','%" PRId64 "')", schema_config.acc_reg_num_table, account_id, esc_key, index, int_value) )
-					Sql_ShowDebug(sql_handle);
+				StringBuf_Printf( &buf, "REPLACE INTO `%s` (`account_id`,`key`,`index`,`value`) VALUES ('%" PRIu32 "','%s','%" PRIu32 "','%" PRId64 "')", schema_config.acc_reg_num_table, account_id, esc_key, index, int_value );
 			} else {
-				if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `account_id` = '%" PRIu32 "' AND `key` = '%s' AND `index` = '%" PRIu32 "' LIMIT 1", schema_config.acc_reg_num_table, account_id, esc_key, index) )
-					Sql_ShowDebug(sql_handle);
+				StringBuf_Printf( &buf, "DELETE FROM `%s` WHERE `account_id` = '%" PRIu32 "' AND `key` = '%s' AND `index` = '%" PRIu32 "' LIMIT 1", schema_config.acc_reg_num_table, account_id, esc_key, index );
 			}
 		}
 	} else { /* char reg */
 		if( is_string ) {
 			if( string_value ) {
-				if( SQL_ERROR == Sql_Query(sql_handle, "REPLACE INTO `%s` (`char_id`,`key`,`index`,`value`) VALUES ('%" PRIu32 "','%s','%" PRIu32 "','%s')", schema_config.char_reg_str_table, char_id, esc_key, index, esc_val) )
-					Sql_ShowDebug(sql_handle);
+				StringBuf_Printf( &buf, "REPLACE INTO `%s` (`char_id`,`key`,`index`,`value`) VALUES ('%" PRIu32 "','%s','%" PRIu32 "','%s')", schema_config.char_reg_str_table, char_id, esc_key, index, esc_val );
 			} else {
-				if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id` = '%" PRIu32 "' AND `key` = '%s' AND `index` = '%" PRIu32 "' LIMIT 1", schema_config.char_reg_str_table, char_id, esc_key, index) )
-					Sql_ShowDebug(sql_handle);
+				StringBuf_Printf( &buf, "DELETE FROM `%s` WHERE `char_id` = '%" PRIu32 "' AND `key` = '%s' AND `index` = '%" PRIu32 "' LIMIT 1", schema_config.char_reg_str_table, char_id, esc_key, index );
 			}
 		} else {
 			if( int_value ) {
-				if( SQL_ERROR == Sql_Query(sql_handle, "REPLACE INTO `%s` (`char_id`,`key`,`index`,`value`) VALUES ('%" PRIu32 "','%s','%" PRIu32 "','%" PRId64 "')", schema_config.char_reg_num_table, char_id, esc_key, index, int_value) )
-					Sql_ShowDebug(sql_handle);
+				StringBuf_Printf( &buf, "REPLACE INTO `%s` (`char_id`,`key`,`index`,`value`) VALUES ('%" PRIu32 "','%s','%" PRIu32 "','%" PRId64 "')", schema_config.char_reg_num_table, char_id, esc_key, index, int_value );
 			} else {
-				if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id` = '%" PRIu32 "' AND `key` = '%s' AND `index` = '%" PRIu32 "' LIMIT 1", schema_config.char_reg_num_table, char_id, esc_key, index) )
-					Sql_ShowDebug(sql_handle);
+				StringBuf_Printf( &buf, "DELETE FROM `%s` WHERE `char_id` = '%" PRIu32 "' AND `key` = '%s' AND `index` = '%" PRIu32 "' LIMIT 1", schema_config.char_reg_num_table, char_id, esc_key, index );
 			}
 		}
 	}
+
+	if( StringBuf_Length( &buf ) > 0 ){
+		queries.push_back( StringBuf_Value( &buf ) );
+	}
 }
 
-// Load account_reg from sql (type=2)
-int32 inter_accreg_fromsql(uint32 account_id, uint32 char_id, int32 fd, int32 type)
-{
+/// Loads the variables of a character or an account and creates the packets for the map-server. Runs in a thread.
+static bool inter_accreg_load( Sql* handle, uint32 account_id, uint32 char_id, int32 type, std::vector<std::vector<uint8>>& packets ){
 	char* data;
-	size_t len;
-	uint32 plen = 0;
 
-	switch( type ) {
-		case 3: //char reg
-			if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `key`, `index`, `value` FROM `%s` WHERE `char_id`='%" PRIu32 "'", schema_config.char_reg_str_table, char_id) )
-				Sql_ShowDebug(sql_handle);
-			break;
-		case 2: //account reg
-			if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `key`, `index`, `value` FROM `%s` WHERE `account_id`='%" PRIu32 "'", schema_config.acc_reg_str_table, account_id) )
-				Sql_ShowDebug(sql_handle);
-			break;
-		case 1: //account2 reg
-			ShowError("inter_accreg_fromsql: Char server shouldn't handle type 1 registry values (##). That is the login server's job!\n");
-			return 0;
-		default:
-			ShowError("inter_accreg_fromsql: Invalid type %d\n", type);
-			return 0;
-	}
+	// First the variables with a text, then the ones with a number
+	for( bool is_string : { true, false } ){
+		const char* table = type == 3 ? ( is_string ? schema_config.char_reg_str_table : schema_config.char_reg_num_table )
+			: ( is_string ? schema_config.acc_reg_str_table : schema_config.acc_reg_num_table );
 
-	WFIFOHEAD(fd, 60000 + 300);
-	WFIFOW(fd, 0) = 0x3804;
-	// 0x2 = length, set prior to being sent
-	WFIFOL(fd, 4) = account_id;
-	WFIFOL(fd, 8) = char_id;
-	WFIFOB(fd, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
-	WFIFOB(fd, 13) = 1; // is string type
-	WFIFOW(fd, 14) = 0; // count
-	plen = 16;
-
-	/**
-	 * Vessel!
-	 *
-	 * str type
-	 * { keyLength(B), key(<keyLength>), index(L), valLength(B), val(<valLength>) }
-	 **/
-	while ( SQL_SUCCESS == Sql_NextRow(sql_handle) ) {
-		Sql_GetData(sql_handle, 0, &data, nullptr);
-		len = strlen(data)+1;
-
-		WFIFOB(fd, plen) = (unsigned char)len; // won't be higher; the column size is 32
-		plen += 1;
-
-		safestrncpy(WFIFOCP(fd,plen), data, len);
-		plen += static_cast<decltype(plen)>( len );
-
-		Sql_GetData(sql_handle, 1, &data, nullptr);
-
-		WFIFOL(fd, plen) = (uint32)atol(data);
-		plen += 4;
-
-		Sql_GetData(sql_handle, 2, &data, nullptr);
-		len = strlen(data)+1;
-
-		WFIFOB(fd, plen) = (unsigned char)len; // won't be higher; the column size is 254
-		plen += 1;
-
-		safestrncpy(WFIFOCP(fd,plen), data, len);
-		plen += static_cast<decltype(plen)>( len );
-
-		WFIFOW(fd, 14) += 1;
-
-		if( plen > 60000 ) {
-			WFIFOW(fd, 2) = plen;
-			WFIFOSET(fd, plen);
-
-			// prepare follow up
-			WFIFOHEAD(fd, 60000 + 300);
-			WFIFOW(fd, 0) = 0x3804;
-			// 0x2 = length, set prior to being sent
-			WFIFOL(fd, 4) = account_id;
-			WFIFOL(fd, 8) = char_id;
-			WFIFOB(fd, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
-			WFIFOB(fd, 13) = 1; // is string type
-			WFIFOW(fd, 14) = 0; // count
-			plen = 16;
+		if( SQL_ERROR == Sql_Query( handle, "SELECT `key`, `index`, `value` FROM `%s` WHERE `%s`='%" PRIu32 "'", table, type == 3 ? "char_id" : "account_id", type == 3 ? char_id : account_id ) ){
+			Sql_ShowDebug( handle );
+			return false;
 		}
-	}
 
-	WFIFOW(fd, 2) = plen;
-	WFIFOSET(fd, plen);
+		std::vector<uint8> packet;
+		uint16 count = 0;
 
-	Sql_FreeResult(sql_handle);
+		auto add = [&packet]( const void* value, size_t size ){
+			packet.insert( packet.end(), static_cast<const uint8*>( value ), static_cast<const uint8*>( value ) + size );
+		};
+		auto add_string = [&packet, &add]( const char* value ){
+			// won't be higher; the column sizes are 32 and 254
+			size_t len = std::min<size_t>( strlen( value ) + 1, UINT8_MAX );
 
-	switch( type ) {
-		case 3: //char reg
-			if (SQL_ERROR == Sql_Query(sql_handle, "SELECT `key`, `index`, `value` FROM `%s` WHERE `char_id`='%" PRIu32 "'", schema_config.char_reg_num_table, char_id))
-				Sql_ShowDebug(sql_handle);
-			break;
-		case 2: //account reg
-			if (SQL_ERROR == Sql_Query(sql_handle, "SELECT `key`, `index`, `value` FROM `%s` WHERE `account_id`='%" PRIu32 "'", schema_config.acc_reg_num_table, account_id))
-				Sql_ShowDebug(sql_handle);
-			break;
-#if 0 // This is already checked above.
-		case 1: //account2 reg
-			ShowError("inter_accreg_fromsql: Char server shouldn't handle type 1 registry values (##). That is the login server's work!\n");
-			return 0;
-#endif // 0
-	}
+			packet.push_back( static_cast<uint8>( len ) );
+			add( value, len - 1 );
+			packet.push_back( 0 );
+		};
+		auto finish = [&]( int32 var_type ){
+			WBUFW( packet.data(), 0 ) = 0x3804;
+			WBUFW( packet.data(), 2 ) = static_cast<uint16>( packet.size() );
+			WBUFL( packet.data(), 4 ) = account_id;
+			WBUFL( packet.data(), 8 ) = char_id;
+			WBUFB( packet.data(), 12 ) = var_type; // var type (only set when all vars have been sent, regardless of type)
+			WBUFB( packet.data(), 13 ) = is_string;
+			WBUFW( packet.data(), 14 ) = count;
+			packets.push_back( std::move( packet ) );
+			packet.assign( 16, 0 );
+			count = 0;
+		};
 
-	WFIFOHEAD(fd, 60000 + 300);
-	WFIFOW(fd, 0) = 0x3804;
-	// 0x2 = length, set prior to being sent
-	WFIFOL(fd, 4) = account_id;
-	WFIFOL(fd, 8) = char_id;
-	WFIFOB(fd, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
-	WFIFOB(fd, 13) = 0; // is int32 type
-	WFIFOW(fd, 14) = 0; // count
-	plen = 16;
+		packet.assign( 16, 0 );
 
-	/**
-	 * Vessel!
-	 *
-	 * int32 type
-	 * { keyLength(B), key(<keyLength>), index(L), value(L) }
-	 **/
-	while ( SQL_SUCCESS == Sql_NextRow(sql_handle) ) {
-		Sql_GetData(sql_handle, 0, &data, nullptr);
-		len = strlen(data)+1;
+		/**
+		 * Vessel!
+		 *
+		 * str type
+		 * { keyLength(B), key(<keyLength>), index(L), valLength(B), val(<valLength>) }
+		 * int type
+		 * { keyLength(B), key(<keyLength>), index(L), value(Q) }
+		 **/
+		while( SQL_SUCCESS == Sql_NextRow( handle ) ){
+			Sql_GetData( handle, 0, &data, nullptr );
+			add_string( data );
 
-		WFIFOB(fd, plen) = (unsigned char)len;/* won't be higher; the column size is 32 */
-		plen += 1;
+			Sql_GetData( handle, 1, &data, nullptr );
+			uint32 index = static_cast<uint32>( atol( data ) );
+			add( &index, sizeof( index ) );
 
-		safestrncpy(WFIFOCP(fd,plen), data, len);
-		plen += static_cast<decltype(plen)>( len );
+			Sql_GetData( handle, 2, &data, nullptr );
+			if( is_string ){
+				add_string( data );
+			}else{
+				int64 value = strtoll( data, nullptr, 10 );
 
-		Sql_GetData(sql_handle, 1, &data, nullptr);
+				add( &value, sizeof( value ) );
+			}
 
-		WFIFOL(fd, plen) = (uint32)atol(data);
-		plen += 4;
+			count++;
 
-		Sql_GetData(sql_handle, 2, &data, nullptr);
-
-		WFIFOQ(fd, plen) = strtoll(data,nullptr,10);
-		plen += 8;
-
-		WFIFOW(fd, 14) += 1;
-
-		if( plen > 60000 ) {
-			WFIFOW(fd, 2) = plen;
-			WFIFOSET(fd, plen);
-
-			/* prepare follow up */
-			WFIFOHEAD(fd, 60000 + 300);
-			WFIFOW(fd, 0) = 0x3804;
-			/* 0x2 = length, set prior to being sent */
-			WFIFOL(fd, 4) = account_id;
-			WFIFOL(fd, 8) = char_id;
-			WFIFOB(fd, 12) = 0;/* var type (only set when all vars have been sent, regardless of type) */
-			WFIFOB(fd, 13) = 0;/* is int32 type */
-			WFIFOW(fd, 14) = 0;/* count */
-			plen = 16;
+			if( packet.size() > 60000 ){
+				finish( 0 );
+			}
 		}
+
+		Sql_FreeResult( handle );
+		finish( is_string ? 0 : type );
 	}
 
-	WFIFOB(fd, 12) = type;
-	WFIFOW(fd, 2) = plen;
-	WFIFOSET(fd, plen);
+	return true;
+}
 
-	Sql_FreeResult(sql_handle);
-	return 1;
+/// Loads the variables of a character or an account in a thread and sends them to the map-server
+/// @param type: 3 = character, 2 = account
+void inter_accreg_fromsql( uint32 account_id, uint32 char_id, int32 fd, int32 type ){
+	std::shared_ptr<std::vector<std::vector<uint8>>> packets = std::make_shared<std::vector<std::vector<uint8>>>();
+
+	char_save_run( account_id, [packets, account_id, char_id, type]( Sql* handle ){
+		// It could run again
+		packets->clear();
+
+		return inter_accreg_load( handle, account_id, char_id, type, *packets );
+	}, [packets, fd]( bool success ){
+		if( !success || !chmapif_is_connected( fd ) ){
+			return;
+		}
+
+		for( std::vector<uint8>& packet : *packets ){
+			chmapif_send( fd, packet.data(), static_cast<uint32>( packet.size() ) );
+		}
+	} );
 }
 
 /*==========================================
@@ -1306,6 +1241,7 @@ int32 mapif_parse_Registry(int32 fd)
 	if( count ) {
 		int32 cursor = 14, i;
 		bool isLoginActive = session_isActive(login_fd);
+		std::vector<std::string> queries;
 
 		if( isLoginActive )
 			chlogif_upd_global_accreg(account_id,char_id);
@@ -1322,11 +1258,11 @@ int32 mapif_parse_Registry(int32 fd)
 			switch (RFIFOB(fd, cursor++)) {
 				// int32
 				case 0:
-					inter_savereg( account_id, char_id, key.c_str(), index, RFIFOQ( fd, cursor ), nullptr, false );
+					inter_savereg( account_id, char_id, key.c_str(), index, RFIFOQ( fd, cursor ), nullptr, false, queries );
 					cursor += 8;
 					break;
 				case 1:
-					inter_savereg( account_id, char_id, key.c_str(), index, 0, nullptr, false );
+					inter_savereg( account_id, char_id, key.c_str(), index, 0, nullptr, false, queries );
 					break;
 				// str
 				case 2:
@@ -1335,11 +1271,11 @@ int32 mapif_parse_Registry(int32 fd)
 					const char* src_val= RFIFOCP(fd, cursor + 1);
 					std::string sval( src_val, len_val );
 					cursor += static_cast<decltype(cursor)>( len_val + 1 );
-					inter_savereg( account_id, char_id, key.c_str(), index, 0, sval.c_str(), true );
+					inter_savereg( account_id, char_id, key.c_str(), index, 0, sval.c_str(), true, queries );
 					break;
 				}
 				case 3:
-					inter_savereg( account_id, char_id, key.c_str(), index, 0, nullptr, true );
+					inter_savereg( account_id, char_id, key.c_str(), index, 0, nullptr, true, queries );
 					break;
 				default:
 					ShowError("mapif_parse_Registry: unknown type %d\n",RFIFOB(fd, cursor - 1));
@@ -1350,6 +1286,21 @@ int32 mapif_parse_Registry(int32 fd)
 
 		if (isLoginActive)
 			chlogif_prepsend_global_accreg();
+
+		if( !queries.empty() ){
+			char_save_run( account_id, [queries = std::move( queries )]( Sql* handle ){
+				bool success = true;
+
+				for( const std::string& query : queries ){
+					if( SQL_ERROR == Sql_QueryStr( handle, query.c_str() ) ){
+						Sql_ShowDebug( handle );
+						success = false;
+					}
+				}
+
+				return success;
+			} );
+		}
 	}
 	return 0;
 }

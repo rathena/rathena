@@ -68,6 +68,22 @@ int32 chmapif_sendallwos(int32 sfd, unsigned char *buf, uint32 len){
 	return c;
 }
 
+/// Returns whether a map-server is connected with this session.
+/// It has to be checked before an answer is sent that was prepared in a thread, because the map-server could be gone in the meantime.
+bool chmapif_is_connected( int32 fd ){
+	if( !session_isActive( fd ) ){
+		return false;
+	}
+
+	for( const auto& server : map_server ){
+		if( server.fd == fd ){
+			return true;
+		}
+	}
+
+	return false;
+}
+
 /**
  * Packet send to all char-servers, except one. (wos: without our self)
  * @param fd: fd to send packet too

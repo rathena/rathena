@@ -57,6 +57,8 @@ public:
 	/// wait for the disk only once for each of them. This only works if all tables that the jobs use support transactions.
 	/// @param max_jobs: Maximum number of jobs in a transaction, 0 = no transactions
 	void set_transactions( size_t max_jobs ){ this->transaction_jobs = max_jobs; }
+	/// Returns whether jobs that were added with save run in transactions
+	bool transactions() const{ return this->transaction_jobs > 0; }
 	/// Connects to the database and starts the threads.
 	/// @return false if a connection failed, then no thread is running
 	bool start( size_t count, const s_sql_login& login );

@@ -16,6 +16,7 @@ using map_answer_func = std::function<bool( Sql* handle, std::vector<uint8>& ans
 
 int32 chmapif_sendall(unsigned char *buf, uint32 len);
 int32 chmapif_sendallwos(int32 sfd, unsigned char *buf, uint32 len);
+bool chmapif_is_connected( int32 fd );
 int32 chmapif_send(int32 fd, unsigned char *buf, uint32 len);
 /// Loads data of an account in a thread and sends it to the map-server. It is loaded after everything that was saved before.
 void chmapif_load( int32 fd, uint32 account_id, map_answer_func load );
