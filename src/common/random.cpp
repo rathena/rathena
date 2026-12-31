@@ -3,9 +3,8 @@
 
 #include "random.hpp"
 
-std::uniform_int_distribution<int32> int31_distribution = std::uniform_int_distribution<int32>(0, SINT32_MAX);
-
 /// Generates a random number in the interval [0, SINT32_MAX]
 int32 rnd( void ){
-	return int31_distribution( generator );
+	// The upper 31 of 64 random bits, all values are equally likely
+	return static_cast<int32>( generator() >> 33 );
 }

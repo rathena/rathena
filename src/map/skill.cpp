@@ -3268,7 +3268,7 @@ int64 skill_attack (int32 attack_type, block_list* src, block_list *dsrc, block_
 			battle_drain(sd, bl, dmg.damage, dmg.damage2, tstatus->race, tstatus->class_);
 	}
 
-	if (sd && tsc && dmg.flag&BF_LONG && tsc->getSCE(SC_WINDSIGN) && rand()%100 < tsc->getSCE(SC_WINDSIGN)->val2)
+	if (sd && tsc && dmg.flag&BF_LONG && tsc->getSCE(SC_WINDSIGN) && rnd()%100 < tsc->getSCE(SC_WINDSIGN)->val2)
 		status_heal(src, 0, 0, 1, 0);
 
 	if( damage > 0 ) { // Post-damage effects
@@ -13472,7 +13472,7 @@ bool skill_produce_mix(map_session_data *sd, uint16 skill_id, t_itemid nameid, i
 						i = 4;
 
 					tmp_item.nameid = compensation[i];
-					tmp_item.amount = (skill_lv == 1) ? 1 : 5 + rand() % 5;
+					tmp_item.amount = (skill_lv == 1) ? 1 : 5 + rnd() % 5;
 					tmp_item.identify = 1;
 					if ((flag = pc_additem(sd,&tmp_item,tmp_item.amount,LOG_TYPE_PRODUCE))) {
 						clif_additem(sd,0,0,flag);
