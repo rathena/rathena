@@ -5,6 +5,7 @@
 
 #include <cstdlib> // atexit
 #include <ctime>
+#include <mutex>
 
 #ifdef WIN32
 	#include "winapi.hpp"
@@ -662,8 +663,12 @@ int32	FPRINTF(FILE *file, const char *fmt, ...)
 
 char timestamp_format[20] = ""; //For displaying Timestamps
 
+// Keeps the lines of several threads apart. Recursive, because messages can be shown while another one is prepared.
+static std::recursive_mutex showmsg_mutex;
+
 int32 _vShowMessage(enum msg_type flag, const char *string, va_list ap)
 {
+	std::lock_guard<std::recursive_mutex> lock( showmsg_mutex );
 	va_list apcopy;
 	char prefix[100];
 #if defined(DEBUGLOGMAP) || defined(DEBUGLOGCHAR) || defined(DEBUGLOGLOGIN)
