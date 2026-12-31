@@ -8400,7 +8400,7 @@ static void pc_calcexp(map_session_data *sd, t_exp *base_exp, t_exp *job_exp, bl
 		int32 base_bonus = bonus + vip_bonus_base;
 
 		// Officially only increases base experience
-		if (sd->sc.getSCE(SC_PERIOD_PLUSEXP_2ND))
+		if (sd->sc.hasSCE(SC_PERIOD_PLUSEXP_2ND))
 			base_bonus += sd->sc.getSCE(SC_PERIOD_PLUSEXP_2ND)->val1;
 
 		t_exp exp = (t_exp)(*base_exp + ((double)*base_exp * (base_bonus / 100.)));
