@@ -1541,7 +1541,13 @@ int32 mapif_parse_GuildMemberInfoChange(int32 fd,int32 guild_id,uint32 account_i
 	{
 		case GMI_POSITION:
 		  {
-			g->guild.member[i].position=*((int16 *)data);
+			int16 position = *((int16 *)data);
+
+			// Position 0 belongs to the guild master only and is assigned in mapif_parse_GuildMasterChange
+			if( i == 0 || position <= 0 || position >= MAX_GUILDPOSITION )
+				break;
+
+			g->guild.member[i].position = position;
 			g->guild.member[i].modified = GS_MEMBER_MODIFIED;
 			mapif_guild_memberinfochanged(guild_id,account_id,char_id,type,data,len);
 			g->save_flag |= GS_MEMBER;
