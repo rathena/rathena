@@ -1,0 +1,5 @@
+[Unit]
+Description=rAthena
+
+[Install]
+WantedBy=multi-user.target
