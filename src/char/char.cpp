@@ -4,6 +4,8 @@
 #pragma warning(disable:4800)
 #include "char.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -2423,62 +2425,64 @@ void char_auth_ok(int32 fd, struct char_session_data *sd) {
 	// continues when account data is received...
 }
 
-void char_read_fame_list(void)
-{
-	int32 i;
+/// Reads one of the fame lists. Runs in a thread
+static bool char_load_fame_list( Sql* handle, std::vector<struct fame_list>& list, const std::vector<int32>& classes, int32 size ){
+	std::string query = "SELECT `char_id`,`fame`,`name` FROM `" + std::string( schema_config.char_db ) + "` WHERE `fame`>0 AND `class` IN (";
 	char* data;
 	size_t len;
 
-	// Empty ranking lists
-	memset(smith_fame_list, 0, sizeof(smith_fame_list));
-	memset(chemist_fame_list, 0, sizeof(chemist_fame_list));
-	memset(taekwon_fame_list, 0, sizeof(taekwon_fame_list));
-	// Build Blacksmith ranking list
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `char_id`,`fame`,`name` FROM `%s` WHERE `fame`>0 AND (`class`='%d' OR `class`='%d' OR `class`='%d' OR `class`='%d' OR `class`='%d' OR `class`='%d' OR `class`='%d') ORDER BY `fame` DESC LIMIT 0,%d", schema_config.char_db, JOB_BLACKSMITH, JOB_WHITESMITH, JOB_BABY_BLACKSMITH, JOB_MECHANIC, JOB_MECHANIC_T, JOB_BABY_MECHANIC, JOB_MEISTER, fame_list_size_smith) )
-		Sql_ShowDebug(sql_handle);
-	for( i = 0; i < fame_list_size_smith && SQL_SUCCESS == Sql_NextRow(sql_handle); ++i )
-	{
-		// char_id
-		Sql_GetData(sql_handle, 0, &data, nullptr);
-		smith_fame_list[i].id = atoi(data);
-		// fame
-		Sql_GetData(sql_handle, 1, &data, &len);
-		smith_fame_list[i].fame = atoi(data);
-		// name
-		Sql_GetData(sql_handle, 2, &data, &len);
-		memcpy(smith_fame_list[i].name, data, zmin(len, NAME_LENGTH));
+	for( int32 class_ : classes ){
+		query += std::to_string( class_ ) + ",";
 	}
-	// Build Alchemist ranking list
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `char_id`,`fame`,`name` FROM `%s` WHERE `fame`>0 AND (`class`='%d' OR `class`='%d' OR `class`='%d' OR `class`='%d' OR `class`='%d' OR `class`='%d' OR `class`='%d') ORDER BY `fame` DESC LIMIT 0,%d", schema_config.char_db, JOB_ALCHEMIST, JOB_CREATOR, JOB_BABY_ALCHEMIST, JOB_GENETIC, JOB_GENETIC_T, JOB_BABY_GENETIC, JOB_BIOLO, fame_list_size_chemist) )
-		Sql_ShowDebug(sql_handle);
-	for( i = 0; i < fame_list_size_chemist && SQL_SUCCESS == Sql_NextRow(sql_handle); ++i )
-	{
-		// char_id
-		Sql_GetData(sql_handle, 0, &data, nullptr);
-		chemist_fame_list[i].id = atoi(data);
-		// fame
-		Sql_GetData(sql_handle, 1, &data, &len);
-		chemist_fame_list[i].fame = atoi(data);
-		// name
-		Sql_GetData(sql_handle, 2, &data, &len);
-		memcpy(chemist_fame_list[i].name, data, zmin(len, NAME_LENGTH));
+
+	query.back() = ')';
+	query += " ORDER BY `fame` DESC LIMIT 0," + std::to_string( size );
+
+	// Empty ranking list
+	list.assign( MAX_FAME_LIST, {} );
+
+	if( SQL_ERROR == Sql_QueryStr( handle, query.c_str() ) ){
+		Sql_ShowDebug( handle );
+		return false;
 	}
-	// Build Taekwon ranking list
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `char_id`,`fame`,`name` FROM `%s` WHERE `fame`>0 AND (`class`='%d' OR `class`='%d') ORDER BY `fame` DESC LIMIT 0,%d", schema_config.char_db, JOB_TAEKWON, JOB_BABY_TAEKWON, fame_list_size_taekwon) )
-		Sql_ShowDebug(sql_handle);
-	for( i = 0; i < fame_list_size_taekwon && SQL_SUCCESS == Sql_NextRow(sql_handle); ++i )
-	{
+
+	for( int32 i = 0; i < size && SQL_SUCCESS == Sql_NextRow( handle ); ++i ){
 		// char_id
-		Sql_GetData(sql_handle, 0, &data, nullptr);
-		taekwon_fame_list[i].id = atoi(data);
+		Sql_GetData( handle, 0, &data, nullptr );
+		list[i].id = atoi( data );
 		// fame
-		Sql_GetData(sql_handle, 1, &data, &len);
-		taekwon_fame_list[i].fame = atoi(data);
+		Sql_GetData( handle, 1, &data, nullptr );
+		list[i].fame = atoi( data );
 		// name
-		Sql_GetData(sql_handle, 2, &data, &len);
-		memcpy(taekwon_fame_list[i].name, data, zmin(len, NAME_LENGTH));
+		Sql_GetData( handle, 2, &data, &len );
+		memcpy( list[i].name, data, zmin( len, NAME_LENGTH ) );
 	}
-	Sql_FreeResult(sql_handle);
+
+	Sql_FreeResult( handle );
+
+	return true;
+}
+
+void char_read_fame_list( std::function<void()> done )
+{
+	std::shared_ptr<std::array<std::vector<struct fame_list>, 3>> lists = std::make_shared<std::array<std::vector<struct fame_list>, 3>>();
+
+	// The fame points of all characters that were saved before have to be in the lists
+	char_save_run_after_all( 0, [lists]( Sql* handle ){
+		return char_load_fame_list( handle, (*lists)[0], { JOB_BLACKSMITH, JOB_WHITESMITH, JOB_BABY_BLACKSMITH, JOB_MECHANIC, JOB_MECHANIC_T, JOB_BABY_MECHANIC, JOB_MEISTER }, fame_list_size_smith ) &&
+			char_load_fame_list( handle, (*lists)[1], { JOB_ALCHEMIST, JOB_CREATOR, JOB_BABY_ALCHEMIST, JOB_GENETIC, JOB_GENETIC_T, JOB_BABY_GENETIC, JOB_BIOLO }, fame_list_size_chemist ) &&
+			char_load_fame_list( handle, (*lists)[2], { JOB_TAEKWON, JOB_BABY_TAEKWON }, fame_list_size_taekwon );
+	}, [lists, done = std::move( done )]( bool success ){
+		if( success ){
+			std::copy( (*lists)[0].begin(), (*lists)[0].end(), smith_fame_list );
+			std::copy( (*lists)[1].begin(), (*lists)[1].end(), chemist_fame_list );
+			std::copy( (*lists)[2].begin(), (*lists)[2].end(), taekwon_fame_list );
+		}
+
+		if( done != nullptr ){
+			done();
+		}
+	} );
 }
 
 //Loads a character's name and stores it in the buffer given (must be NAME_LENGTH in size)
@@ -2652,9 +2656,16 @@ TIMER_FUNC(char_clan_member_cleanup){
 		return 0;
 	}
 
-	if( SQL_ERROR == Sql_Query( sql_handle, "UPDATE `%s` SET `clan_id`='0' WHERE `online`='0' AND `clan_id`<>'0' AND `last_login` IS NOT NULL AND `last_login` <= NOW() - INTERVAL %d DAY", schema_config.char_db, charserv_config.clan_remove_inactive_days ) ){
-		Sql_ShowDebug(sql_handle);
-	}
+	int32 days = charserv_config.clan_remove_inactive_days;
+
+	char_save_run_after_all( 0, [days]( Sql* handle ){
+		if( SQL_ERROR == Sql_Query( handle, "UPDATE `%s` SET `clan_id`='0' WHERE `online`='0' AND `clan_id`<>'0' AND `last_login` IS NOT NULL AND `last_login` <= NOW() - INTERVAL %d DAY", schema_config.char_db, days ) ){
+			Sql_ShowDebug( handle );
+			return false;
+		}
+
+		return true;
+	} );
 
 	return 0;
 }

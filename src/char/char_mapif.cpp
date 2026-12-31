@@ -991,8 +991,9 @@ int32 chmapif_parse_setcharonline(int32 fd, int32 id){
 int32 chmapif_parse_reqfamelist(int32 fd){
 	if (RFIFOREST(fd) < 2)
 		return 0;
-	char_read_fame_list();
-	chmapif_send_fame_list(-1);
+	char_read_fame_list( [](){
+		chmapif_send_fame_list(-1);
+	} );
 	RFIFOSKIP(fd,2);
 	return 1;
 }

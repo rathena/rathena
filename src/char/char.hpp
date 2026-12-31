@@ -379,7 +379,7 @@ bool char_pincode_decrypt( uint32 userSeed, char* pin );
 int32 char_pincode_compare( int32 fd, char_session_data& sd, char* pin );
 void char_auth_ok(int32 fd, struct char_session_data *sd);
 void char_set_charselect(uint32 account_id);
-void char_read_fame_list(void);
+void char_read_fame_list( std::function<void()> done = nullptr );
 
 /// Creates a character
 /// @param done: Receives the new character or an error for the client
