@@ -4,11 +4,23 @@
 #ifndef CHAR_MAPIF_HPP
 #define CHAR_MAPIF_HPP
 
+#include <functional>
+#include <vector>
+
 #include <common/cbasetypes.hpp>
+#include <common/sql.hpp>
+
+/// Loads data in a thread and creates the packet for the map-server. It stays empty if nothing should be sent.
+/// @return false if the database failed, then nothing is sent
+using map_answer_func = std::function<bool( Sql* handle, std::vector<uint8>& answer )>;
 
 int32 chmapif_sendall(unsigned char *buf, uint32 len);
 int32 chmapif_sendallwos(int32 sfd, unsigned char *buf, uint32 len);
 int32 chmapif_send(int32 fd, unsigned char *buf, uint32 len);
+/// Loads data of an account in a thread and sends it to the map-server. It is loaded after everything that was saved before.
+void chmapif_load( int32 fd, uint32 account_id, map_answer_func load );
+/// Like chmapif_load if only the character is known
+void chmapif_load_char( int32 fd, uint32 char_id, map_answer_func load );
 int32 chmapif_send_fame_list(int32 fd);
 void chmapif_update_fame_list(int32 type, int32 index, int32 fame);
 void chmapif_sendall_playercount(int32 users);

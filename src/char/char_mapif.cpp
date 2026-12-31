@@ -273,6 +273,34 @@ int32 chmapif_parse_getmapname(int32 fd, int32 id){
 	return 1;
 }
 
+/// Creates the two functions that load the data in the thread and send it from the main thread
+static std::pair<SqlThreads::save_func, SqlThreads::saved_func> chmapif_load_funcs( int32 fd, map_answer_func load ){
+	std::shared_ptr<std::vector<uint8>> answer = std::make_shared<std::vector<uint8>>();
+
+	return { [answer, load = std::move( load )]( Sql* handle ){
+		// It could run again
+		answer->clear();
+
+		return load( handle, *answer );
+	}, [answer, fd]( bool success ){
+		if( success && !answer->empty() && session_isActive( fd ) ){
+			chmapif_send( fd, answer->data(), static_cast<uint32>( answer->size() ) );
+		}
+	} };
+}
+
+void chmapif_load( int32 fd, uint32 account_id, map_answer_func load ){
+	auto funcs = chmapif_load_funcs( fd, std::move( load ) );
+
+	char_save_run( account_id, std::move( funcs.first ), std::move( funcs.second ) );
+}
+
+void chmapif_load_char( int32 fd, uint32 char_id, map_answer_func load ){
+	auto funcs = chmapif_load_funcs( fd, std::move( load ) );
+
+	char_save_run_char( char_id, std::move( funcs.first ), std::move( funcs.second ) );
+}
+
 /**
  * Map-serv requesting to send the list of sc_data the player has saved
  * @author [Skotlex]
@@ -282,58 +310,52 @@ int32 chmapif_parse_getmapname(int32 fd, int32 id){
 int32 chmapif_parse_askscdata(int32 fd){
 	if (RFIFOREST(fd) < 10)
 		return 0;
-	else {
+
 #ifdef ENABLE_SC_SAVING
-		int32 aid, cid;
-		aid = RFIFOL(fd,2);
-		cid = RFIFOL(fd,6);
-		if( SQL_ERROR == Sql_Query(sql_handle, "SELECT type, tick, val1, val2, val3, val4 from `%s` WHERE `account_id` = '%d' AND `char_id`='%d'",
-			schema_config.scdata_db, aid, cid) )
+	int32 aid = RFIFOL(fd,2);
+	int32 cid = RFIFOL(fd,6);
+
+	chmapif_load( fd, aid, [aid, cid]( Sql* handle, std::vector<uint8>& answer ){
+		if( SQL_ERROR == Sql_Query( handle, "SELECT type, tick, val1, val2, val3, val4 from `%s` WHERE `account_id` = '%d' AND `char_id`='%d'",
+			schema_config.scdata_db, aid, cid ) )
 		{
-			Sql_ShowDebug(sql_handle);
-			return 1;
+			Sql_ShowDebug( handle );
+			return false;
 		}
-		if( Sql_NumRows(sql_handle) > 0 )
+
+		int32 count;
+
+		// Also without status changes a response is sent
+		answer.resize( 14 );
+
+		for( count = 0; count < 50 && SQL_SUCCESS == Sql_NextRow( handle ); ++count )
 		{
-			struct status_change_data scdata;
-			int32 count;
+			struct status_change_data scdata = {};
 			char* data;
 
-			WFIFOHEAD(fd,14+50*sizeof(struct status_change_data));
-			WFIFOW(fd,0) = 0x2b1d;
-			WFIFOL(fd,4) = aid;
-			WFIFOL(fd,8) = cid;
-			for( count = 0; count < 50 && SQL_SUCCESS == Sql_NextRow(sql_handle); ++count )
-			{
-				Sql_GetData(sql_handle, 0, &data, nullptr); scdata.type = atoi(data);
-				Sql_GetData(sql_handle, 1, &data, nullptr); scdata.tick = strtoll( data, nullptr, 10 );
-				Sql_GetData(sql_handle, 2, &data, nullptr); scdata.val1 = atoi(data);
-				Sql_GetData(sql_handle, 3, &data, nullptr); scdata.val2 = atoi(data);
-				Sql_GetData(sql_handle, 4, &data, nullptr); scdata.val3 = atoi(data);
-				Sql_GetData(sql_handle, 5, &data, nullptr); scdata.val4 = atoi(data);
-				memcpy(WFIFOP(fd, 14+count*sizeof(struct status_change_data)), &scdata, sizeof(struct status_change_data));
-			}
-			if (count >= 50)
-				ShowWarning("Too many status changes for %d:%d, some of them were not loaded.\n", aid, cid);
-			if (count > 0)
-			{
-				WFIFOW( fd, 2 ) = static_cast<int16>( 14 + count * sizeof( struct status_change_data ) );
-				WFIFOW(fd,12) = count;
-				WFIFOSET(fd,WFIFOW(fd,2));
-			}
-		} else { // No Status Changes to load but still send a response
-			WFIFOHEAD(fd,14);
-			WFIFOW(fd,0) = 0x2b1d;
-			WFIFOW(fd,2) = 14;
-			WFIFOL(fd,4) = aid;
-			WFIFOL(fd,8) = cid;
-			WFIFOW(fd,12) = 0;
-			WFIFOSET(fd,WFIFOW(fd,2));
+			Sql_GetData( handle, 0, &data, nullptr ); scdata.type = atoi( data );
+			Sql_GetData( handle, 1, &data, nullptr ); scdata.tick = strtoll( data, nullptr, 10 );
+			Sql_GetData( handle, 2, &data, nullptr ); scdata.val1 = atoi( data );
+			Sql_GetData( handle, 3, &data, nullptr ); scdata.val2 = atoi( data );
+			Sql_GetData( handle, 4, &data, nullptr ); scdata.val3 = atoi( data );
+			Sql_GetData( handle, 5, &data, nullptr ); scdata.val4 = atoi( data );
+			answer.insert( answer.end(), reinterpret_cast<uint8*>( &scdata ), reinterpret_cast<uint8*>( &scdata + 1 ) );
 		}
-		Sql_FreeResult(sql_handle);
+		if( count >= 50 )
+			ShowWarning( "Too many status changes for %d:%d, some of them were not loaded.\n", aid, cid );
+		Sql_FreeResult( handle );
+
+		WBUFW( answer.data(), 0 ) = 0x2b1d;
+		WBUFW( answer.data(), 2 ) = static_cast<int16>( answer.size() );
+		WBUFL( answer.data(), 4 ) = aid;
+		WBUFL( answer.data(), 8 ) = cid;
+		WBUFW( answer.data(), 12 ) = count;
+
+		return true;
+	} );
 #endif
-		RFIFOSKIP(fd, 10);
-	}
+	RFIFOSKIP(fd, 10);
+
 	return 1;
 }
 
@@ -530,8 +552,7 @@ int32 chmapif_parse_req_saveskillcooldown(int32 fd){
 					StringBuf_AppendStr(&buf, ", ");
 				StringBuf_Printf(&buf, "('%d','%d','%d','%" PRtf "')", aid, cid, data.skill_id, data.tick);
 			}
-			if( SQL_ERROR == Sql_QueryStr(sql_handle, StringBuf_Value(&buf)) )
-				Sql_ShowDebug(sql_handle);
+			char_save_query( aid, StringBuf_Value(&buf) );
 		}
 		RFIFOSKIP(fd, RFIFOW(fd, 2));
 	}
@@ -542,47 +563,57 @@ int32 chmapif_parse_req_saveskillcooldown(int32 fd){
 int32 chmapif_parse_req_skillcooldown(int32 fd){
 	if (RFIFOREST(fd) < 10)
 		return 0;
-	else {
-		int32 aid, cid;
-		aid = RFIFOL(fd,2);
-		cid = RFIFOL(fd,6);
-		RFIFOSKIP(fd, 10);
-		if( SQL_ERROR == Sql_Query(sql_handle, "SELECT skill, tick FROM `%s` WHERE `account_id` = '%d' AND `char_id`='%d'",
-			schema_config.skillcooldown_db, aid, cid) )
-		{
-			Sql_ShowDebug(sql_handle);
-			return 1;
-		}
-		if( Sql_NumRows(sql_handle) > 0 )
-		{
-			int32 count;
-			char* data;
-			s_skill_cooldown_data scd;
 
-			WFIFOHEAD(fd,14 + MAX_SKILLCOOLDOWN * sizeof(s_skill_cooldown_data));
-			WFIFOW(fd,0) = 0x2b0b;
-			WFIFOL(fd,4) = aid;
-			WFIFOL(fd,8) = cid;
-			for( count = 0; count < MAX_SKILLCOOLDOWN && SQL_SUCCESS == Sql_NextRow(sql_handle); ++count )
-			{
-				Sql_GetData(sql_handle, 0, &data, nullptr); scd.skill_id = atoi(data);
-				Sql_GetData(sql_handle, 1, &data, nullptr); scd.tick = strtoll( data, nullptr, 10 );
-				memcpy(WFIFOP(fd,14+count*sizeof(s_skill_cooldown_data)), &scd, sizeof(s_skill_cooldown_data));
-			}
-			if( count >= MAX_SKILLCOOLDOWN )
-				ShowWarning("Too many skillcooldowns for %d:%d, some of them were not loaded.\n", aid, cid);
-			if( count > 0 )
-			{
-				WFIFOW( fd, 2 ) = static_cast<int16>( 14 + count * sizeof( s_skill_cooldown_data ) );
-				WFIFOW(fd,12) = count;
-				WFIFOSET(fd,WFIFOW(fd,2));
-				//Clear the data once loaded.
-				if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `account_id` = '%d' AND `char_id`='%d'", schema_config.skillcooldown_db, aid, cid) )
-					Sql_ShowDebug(sql_handle);
-			}
+	int32 aid = RFIFOL(fd,2);
+	int32 cid = RFIFOL(fd,6);
+
+	RFIFOSKIP(fd, 10);
+
+	chmapif_load( fd, aid, [aid, cid]( Sql* handle, std::vector<uint8>& answer ){
+		if( SQL_ERROR == Sql_Query( handle, "SELECT skill, tick FROM `%s` WHERE `account_id` = '%d' AND `char_id`='%d'",
+			schema_config.skillcooldown_db, aid, cid ) )
+		{
+			Sql_ShowDebug( handle );
+			return false;
 		}
-		Sql_FreeResult(sql_handle);
-	}
+
+		if( Sql_NumRows( handle ) == 0 ){
+			Sql_FreeResult( handle );
+			return true;
+		}
+
+		int32 count;
+
+		answer.resize( 14 );
+
+		for( count = 0; count < MAX_SKILLCOOLDOWN && SQL_SUCCESS == Sql_NextRow( handle ); ++count )
+		{
+			s_skill_cooldown_data scd = {};
+			char* data;
+
+			Sql_GetData( handle, 0, &data, nullptr ); scd.skill_id = atoi( data );
+			Sql_GetData( handle, 1, &data, nullptr ); scd.tick = strtoll( data, nullptr, 10 );
+			answer.insert( answer.end(), reinterpret_cast<uint8*>( &scd ), reinterpret_cast<uint8*>( &scd + 1 ) );
+		}
+		if( count >= MAX_SKILLCOOLDOWN )
+			ShowWarning( "Too many skillcooldowns for %d:%d, some of them were not loaded.\n", aid, cid );
+		Sql_FreeResult( handle );
+
+		WBUFW( answer.data(), 0 ) = 0x2b0b;
+		WBUFW( answer.data(), 2 ) = static_cast<int16>( answer.size() );
+		WBUFL( answer.data(), 4 ) = aid;
+		WBUFL( answer.data(), 8 ) = cid;
+		WBUFW( answer.data(), 12 ) = count;
+
+		//Clear the data once loaded.
+		if( SQL_ERROR == Sql_Query( handle, "DELETE FROM `%s` WHERE `account_id` = '%d' AND `char_id`='%d'", schema_config.skillcooldown_db, aid, cid ) ){
+			Sql_ShowDebug( handle );
+			return false;
+		}
+
+		return true;
+	} );
+
 	return 1;
 }
 
@@ -954,11 +985,9 @@ int32 chmapif_parse_save_scdata(int32 fd){
 		cid = RFIFOL(fd, 8);
 		count = RFIFOW(fd, 12);
 
-		// Whatever comes from the mapserver, now is the time to drop previous entries
-		if( Sql_Query( sql_handle, "DELETE FROM `%s` where `account_id` = %d and `char_id` = %d;", schema_config.scdata_db, aid, cid ) != SQL_SUCCESS ){
-			Sql_ShowDebug( sql_handle );
-		}
-		else if( count > 0 )
+		std::string insert;
+
+		if( count > 0 )
 		{
 			struct status_change_data data;
 			StringBuf buf;
@@ -974,9 +1003,19 @@ int32 chmapif_parse_save_scdata(int32 fd){
 				StringBuf_Printf(&buf, "('%d','%d','%hu','%" PRtf "','%ld','%ld','%ld','%ld')", aid, cid,
 					data.type, data.tick, data.val1, data.val2, data.val3, data.val4);
 			}
-			if( SQL_ERROR == Sql_QueryStr(sql_handle, StringBuf_Value(&buf)) )
-				Sql_ShowDebug(sql_handle);
+			insert = StringBuf_Value(&buf);
 		}
+
+		char_save_run( aid, [aid, cid, insert]( Sql* handle ){
+			// Whatever comes from the mapserver, now is the time to drop previous entries
+			if( SQL_ERROR == Sql_Query( handle, "DELETE FROM `%s` where `account_id` = %d and `char_id` = %d", schema_config.scdata_db, aid, cid )
+				|| ( !insert.empty() && SQL_ERROR == Sql_QueryStr( handle, insert.c_str() ) ) ){
+				Sql_ShowDebug( handle );
+				return false;
+			}
+
+			return true;
+		} );
 #endif
 		RFIFOSKIP(fd, RFIFOW(fd, 2));
 	}
@@ -1264,11 +1303,10 @@ int32 chmapif_parse_reqcharunban(int32 fd){
 	return 1;
 }
 
-/// Sends the bonus scripts of a character and removes them from the database
-static void chmapif_bonus_script_send( int32 fd, uint32 cid ){
-	uint8 num_rows = 0;
+/// Loads the bonus scripts of a character, creates the packet for the map-server and deletes them. Runs in a thread.
+static bool chmapif_bonus_script_load( Sql* handle, uint32 cid, std::vector<uint8>& answer ){
 	struct bonus_script_data tmp_bsdata;
-	SqlStmt stmt{ *sql_handle };
+	SqlStmt stmt{ *handle };
 
 	if (SQL_ERROR == stmt.Prepare(
 		"SELECT `script`, `tick`, `flag`, `type`, `icon` FROM `%s` WHERE `char_id` = '%d' LIMIT %d",
@@ -1282,40 +1320,43 @@ static void chmapif_bonus_script_send( int32 fd, uint32 cid ){
 		)
 	{
 		SqlStmt_ShowDebug(stmt);
-		return;
+		return false;
 	}
 
-	if ((num_rows = (uint8)stmt.NumRows()) > 0) {
-		uint8 i;
-		uint32 size = 9 + num_rows * sizeof(struct bonus_script_data);
-
-		WFIFOHEAD(fd, size);
-		WFIFOW(fd, 0) = 0x2b2f;
-		WFIFOW(fd, 2) = size;
-		WFIFOL(fd, 4) = cid;
-		WFIFOB(fd, 8) = num_rows;
-
-		for (i = 0; i < num_rows && SQL_SUCCESS == stmt.NextRow(); i++) {
-			struct bonus_script_data bsdata;
-			memset(&bsdata, 0, sizeof(bsdata));
-			memset(bsdata.script_str, '\0', sizeof(bsdata.script_str));
-
-			safestrncpy(bsdata.script_str, tmp_bsdata.script_str, strlen(tmp_bsdata.script_str)+1);
-			bsdata.tick = tmp_bsdata.tick;
-			bsdata.flag = tmp_bsdata.flag;
-			bsdata.type = tmp_bsdata.type;
-			bsdata.icon = tmp_bsdata.icon;
-			memcpy(WFIFOP(fd, 9 + i * sizeof(struct bonus_script_data)), &bsdata, sizeof(struct bonus_script_data));
-		}
-
-		WFIFOSET(fd, size);
-
-		ShowInfo("Bonus Script loaded for CID=%d. Total: %d.\n", cid, i);
-
-		if (SQL_ERROR == stmt.Prepare("DELETE FROM `%s` WHERE `char_id`='%d'",schema_config.bonus_script_db,cid) ||
-			SQL_ERROR == stmt.Execute())
-			SqlStmt_ShowDebug(stmt);
+	if( stmt.NumRows() == 0 ){
+		return true;
 	}
+
+	uint8 count = 0;
+
+	answer.resize( 9 );
+
+	while( SQL_SUCCESS == stmt.NextRow() ){
+		struct bonus_script_data bsdata = {};
+
+		safestrncpy(bsdata.script_str, tmp_bsdata.script_str, sizeof(bsdata.script_str));
+		bsdata.tick = tmp_bsdata.tick;
+		bsdata.flag = tmp_bsdata.flag;
+		bsdata.type = tmp_bsdata.type;
+		bsdata.icon = tmp_bsdata.icon;
+		answer.insert( answer.end(), reinterpret_cast<uint8*>( &bsdata ), reinterpret_cast<uint8*>( &bsdata + 1 ) );
+		count++;
+	}
+
+	WBUFW( answer.data(), 0 ) = 0x2b2f;
+	WBUFW( answer.data(), 2 ) = static_cast<uint16>( answer.size() );
+	WBUFL( answer.data(), 4 ) = cid;
+	WBUFB( answer.data(), 8 ) = count;
+
+	ShowInfo("Bonus Script loaded for CID=%d. Total: %d.\n", cid, count);
+
+	if (SQL_ERROR == stmt.Prepare("DELETE FROM `%s` WHERE `char_id`='%d'",schema_config.bonus_script_db,cid) ||
+		SQL_ERROR == stmt.Execute()){
+		SqlStmt_ShowDebug(stmt);
+		return false;
+	}
+
+	return true;
 }
 
 /**
@@ -1336,18 +1377,8 @@ int32 chmapif_bonus_script_get(int32 fd) {
 	RFIFOSKIP(fd,6);
 
 	// The scripts need the inventory. If it is still loaded by the thread, it has to be sent before.
-	std::shared_ptr<struct mmo_charstatus> cp = util::umap_find( char_get_chardb(), cid );
-
-	if( cp == nullptr ){
-		char_save_wait();
-	}
-
-	char_save_run( cp != nullptr ? cp->account_id : 0, []( Sql* handle ){
-		return true;
-	}, [fd, cid]( bool success ){
-		if( session_isActive( fd ) && session[fd]->flag.server ){
-			chmapif_bonus_script_send( fd, cid );
-		}
+	chmapif_load_char( fd, cid, [cid]( Sql* handle, std::vector<uint8>& answer ){
+		return chmapif_bonus_script_load( handle, cid, answer );
 	} );
 
 	return 1;
@@ -1367,8 +1398,7 @@ int32 chmapif_bonus_script_save(int32 fd) {
 		uint32 cid = RFIFOL(fd,4);
 		uint8 count = RFIFOB(fd,8);
 
-		if (SQL_ERROR == Sql_Query(sql_handle,"DELETE FROM `%s` WHERE `char_id` = '%d'", schema_config.bonus_script_db, cid))
-			Sql_ShowDebug(sql_handle);
+		std::string insert;
 
 		if (count > 0) {
 			char esc_script[MAX_BONUS_SCRIPT_LENGTH*2];
@@ -1385,11 +1415,22 @@ int32 chmapif_bonus_script_save(int32 fd) {
 					StringBuf_AppendStr(&buf,", ");
 				StringBuf_Printf(&buf, "('%d','%s','%" PRtf "','%d','%d','%d')", cid, esc_script, bsdata.tick, bsdata.flag, bsdata.type, bsdata.icon);
 			}
-			if (SQL_ERROR == Sql_QueryStr(sql_handle,StringBuf_Value(&buf)))
-				Sql_ShowDebug(sql_handle);
-
-			ShowInfo("Bonus Script saved for CID=%d. Total: %d.\n", cid, count);
+			insert = StringBuf_Value(&buf);
 		}
+
+		char_save_run_char( cid, [cid, count, insert]( Sql* handle ){
+			if( SQL_ERROR == Sql_Query( handle, "DELETE FROM `%s` WHERE `char_id` = '%d'", schema_config.bonus_script_db, cid )
+				|| ( !insert.empty() && SQL_ERROR == Sql_QueryStr( handle, insert.c_str() ) ) ){
+				Sql_ShowDebug( handle );
+				return false;
+			}
+
+			if( count > 0 ){
+				ShowInfo( "Bonus Script saved for CID=%d. Total: %d.\n", cid, count );
+			}
+
+			return true;
+		} );
 		RFIFOSKIP(fd,RFIFOW(fd,2));
 	}
 	return 1;

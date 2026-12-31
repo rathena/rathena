@@ -146,7 +146,7 @@ static std::vector<const char*> char_save_tables(){
 		schema_config.skill_db, schema_config.memo_db, schema_config.friend_db, schema_config.hotkey_db, schema_config.mercenary_owner_db,
 		schema_config.mercenary_db, schema_config.skillcooldown_mercenary_db, schema_config.homunculus_db, schema_config.skill_homunculus_db,
 		schema_config.skillcooldown_homunculus_db, schema_config.elemental_db, schema_config.pet_db, schema_config.char_reg_num_table,
-		schema_config.char_reg_str_table, schema_config.mail_db, schema_config.scdata_db, schema_config.bonus_script_db, schema_config.quest_db,
+		schema_config.char_reg_str_table, schema_config.mail_db, schema_config.scdata_db, schema_config.skillcooldown_db, schema_config.bonus_script_db, schema_config.quest_db,
 		schema_config.achievement_table };
 
 	for( const auto& storage : interServerDb ){
@@ -250,6 +250,17 @@ void char_save_run_after_all( uint32 account_id, SqlThreads::save_func save, Sql
 	}
 
 	save_threads->save_after_all( account_id, std::move( save ), std::move( done ) );
+}
+
+void char_save_run_char( uint32 char_id, SqlThreads::save_func save, SqlThreads::saved_func done ){
+	std::shared_ptr<struct mmo_charstatus> cp = util::umap_find( char_get_chardb(), char_id );
+
+	if( cp != nullptr ){
+		char_save_run( cp->account_id, std::move( save ), std::move( done ) );
+	}else{
+		// It keeps the order with every account
+		char_save_run_after_all( 0, std::move( save ), std::move( done ) );
+	}
 }
 
 void char_save_query( uint32 account_id, std::string query ){
