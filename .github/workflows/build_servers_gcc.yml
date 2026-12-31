@@ -43,7 +43,12 @@ jobs:
         # Ubuntu runners already have most of the packages rAthena requires to build.
         # https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md
         run: |
-          sudo apt install zlib1g-dev libpcre3-dev gcc-${{ matrix.gcc }} g++-${{ matrix.gcc }}
+          sudo apt install zlib1g-dev libpcre3-dev gcc-${{ matrix.gcc }} g++-${{ matrix.gcc }} || {
+            # Avoid running apt-get update on every build to reduce overhead.
+            # Refresh package lists only if installation fails due to outdated package metadata.
+            sudo apt-get update
+            sudo apt install zlib1g-dev libpcre3-dev gcc-${{ matrix.gcc }} g++-${{ matrix.gcc }}
+          }
 
       - name: Command - configure
         env:
