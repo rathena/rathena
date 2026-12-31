@@ -143,7 +143,11 @@ static bool char_save_uses( const char* query, const char* table ){
 /// Tables that are used by the threads
 static std::vector<const char*> char_save_tables(){
 	std::vector<const char*> tables = { schema_config.char_db, schema_config.inventory_db, schema_config.cart_db, schema_config.guild_storage_db,
-		schema_config.skill_db, schema_config.memo_db, schema_config.friend_db, schema_config.hotkey_db, schema_config.mercenary_owner_db };
+		schema_config.skill_db, schema_config.memo_db, schema_config.friend_db, schema_config.hotkey_db, schema_config.mercenary_owner_db,
+		schema_config.mercenary_db, schema_config.skillcooldown_mercenary_db, schema_config.homunculus_db, schema_config.skill_homunculus_db,
+		schema_config.skillcooldown_homunculus_db, schema_config.elemental_db, schema_config.pet_db, schema_config.char_reg_num_table,
+		schema_config.char_reg_str_table, schema_config.mail_db, schema_config.scdata_db, schema_config.bonus_script_db, schema_config.quest_db,
+		schema_config.achievement_table };
 
 	for( const auto& storage : interServerDb ){
 		tables.push_back( storage.second->table );
@@ -1828,227 +1832,286 @@ void char_make_new_char( const char_session_data& sd, const char* name_, int32 s
 /*----------------------------------------------------------------------------------------------------------*/
 /* Divorce Players */
 /*----------------------------------------------------------------------------------------------------------*/
-int32 char_divorce_char_sql(int32 partner_id1, int32 partner_id2){
-	if( SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `partner_id`='0' WHERE `char_id`='%d' OR `char_id`='%d' LIMIT 2", schema_config.char_db, partner_id1, partner_id2) )
-		Sql_ShowDebug(sql_handle);
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE (`nameid`='%u' OR `nameid`='%u') AND (`char_id`='%d' OR `char_id`='%d') LIMIT 2", schema_config.inventory_db, WEDDING_RING_M, WEDDING_RING_F, partner_id1, partner_id2) )
-		Sql_ShowDebug(sql_handle);
-	chmapif_send_ackdivorce(partner_id1, partner_id2);
-	return 0;
+/// Runs in a thread
+static bool char_divorce_char_tosql( Sql* handle, int32 partner_id1, int32 partner_id2 ){
+	if( SQL_ERROR == Sql_Query( handle, "UPDATE `%s` SET `partner_id`='0' WHERE `char_id`='%d' OR `char_id`='%d' LIMIT 2", schema_config.char_db, partner_id1, partner_id2 )
+		|| SQL_ERROR == Sql_Query( handle, "DELETE FROM `%s` WHERE (`nameid`='%u' OR `nameid`='%u') AND (`char_id`='%d' OR `char_id`='%d') LIMIT 2", schema_config.inventory_db, WEDDING_RING_M, WEDDING_RING_F, partner_id1, partner_id2 ) ){
+		Sql_ShowDebug( handle );
+		return false;
+	}
+
+	return true;
+}
+
+void char_divorce_char_sql( int32 partner_id1, int32 partner_id2 ){
+	char_save_run_after_all( 0, [partner_id1, partner_id2]( Sql* handle ){
+		return char_divorce_char_tosql( handle, partner_id1, partner_id2 );
+	}, [partner_id1, partner_id2]( bool success ){
+		chmapif_send_ackdivorce( partner_id1, partner_id2 );
+	} );
 }
 
 /*----------------------------------------------------------------------------------------------------------*/
 /* Delete char - davidsiaw */
 /*----------------------------------------------------------------------------------------------------------*/
-/* Returns 0 if successful
- * Returns < 0 for error
- */
-enum e_char_del_response char_delete(struct char_session_data* sd, uint32 char_id){
-	char name[NAME_LENGTH];
-	char esc_name[NAME_LENGTH*2+1]; //Name needs be escaped.
+struct s_char_delete{
 	uint32 account_id;
+	uint32 char_id;
+	char name[NAME_LENGTH];
 	int32 party_id, guild_id, hom_id, base_level, partner_id, father_id, mother_id, elemental_id;
 	time_t delete_date;
-	char *data;
+	bool guild_master;
+	enum e_char_del_response result;
+};
+
+/// Checks if the character can be deleted. Runs in a thread.
+static enum e_char_del_response char_delete_check( Sql* handle, s_char_delete& data ){
+	uint32 char_id = data.char_id;
+	char* column;
 	size_t len;
-	int32 i;
 
-	ARR_FIND(0, MAX_CHARS, i, sd->found_char[i] == char_id);
-
-	// Such a character does not exist in the account
-	if (i == MAX_CHARS) {
-		ShowInfo("Char deletion aborted: %s, Account ID: %u, Character ID: %u\n", name, sd->account_id, char_id);
-		return CHAR_DELETE_NOTFOUND;
-	}
-
-	if (SQL_ERROR == Sql_Query(sql_handle, "SELECT `name`,`account_id`,`party_id`,`guild_id`,`base_level`,`homun_id`,`partner_id`,`father`,`mother`,`elemental_id`,`delete_date` FROM `%s` WHERE `account_id`='%u' AND `char_id`='%u'", schema_config.char_db, sd->account_id, char_id)){
-		Sql_ShowDebug(sql_handle);
+	if (SQL_ERROR == Sql_Query(handle, "SELECT `name`,`account_id`,`party_id`,`guild_id`,`base_level`,`homun_id`,`partner_id`,`father`,`mother`,`elemental_id`,`delete_date` FROM `%s` WHERE `account_id`='%u' AND `char_id`='%u'", schema_config.char_db, data.account_id, char_id)){
+		Sql_ShowDebug(handle);
 		return CHAR_DELETE_DATABASE;
 	}
 
-	if( SQL_SUCCESS != Sql_NextRow(sql_handle) )
+	if( SQL_SUCCESS != Sql_NextRow(handle) )
 	{
-		ShowInfo("Char deletion aborted: %s, Account ID: %u, Character ID: %u\n", name, sd->account_id, char_id);
-		Sql_FreeResult(sql_handle);
+		ShowInfo("Char deletion aborted: Account ID: %u, Character ID: %u\n", data.account_id, char_id);
+		Sql_FreeResult(handle);
 		return CHAR_DELETE_NOTFOUND;
 	}
 
-	Sql_GetData(sql_handle, 0, &data, &len); safestrncpy(name, data, NAME_LENGTH);
-	Sql_GetData(sql_handle, 1, &data, nullptr); account_id = atoi(data);
-	Sql_GetData(sql_handle, 2, &data, nullptr); party_id = atoi(data);
-	Sql_GetData(sql_handle, 3, &data, nullptr); guild_id = atoi(data);
-	Sql_GetData(sql_handle, 4, &data, nullptr); base_level = atoi(data);
-	Sql_GetData(sql_handle, 5, &data, nullptr); hom_id = atoi(data);
-	Sql_GetData(sql_handle, 6, &data, nullptr); partner_id = atoi(data);
-	Sql_GetData(sql_handle, 7, &data, nullptr); father_id = atoi(data);
-	Sql_GetData(sql_handle, 8, &data, nullptr); mother_id = atoi(data);
-	Sql_GetData(sql_handle, 9, &data, nullptr); elemental_id = atoi(data);
-	Sql_GetData(sql_handle,10, &data, nullptr); delete_date = strtoul(data, nullptr, 10);
+	Sql_GetData(handle, 0, &column, &len); safestrncpy(data.name, column, NAME_LENGTH);
+	Sql_GetData(handle, 2, &column, nullptr); data.party_id = atoi(column);
+	Sql_GetData(handle, 3, &column, nullptr); data.guild_id = atoi(column);
+	Sql_GetData(handle, 4, &column, nullptr); data.base_level = atoi(column);
+	Sql_GetData(handle, 5, &column, nullptr); data.hom_id = atoi(column);
+	Sql_GetData(handle, 6, &column, nullptr); data.partner_id = atoi(column);
+	Sql_GetData(handle, 7, &column, nullptr); data.father_id = atoi(column);
+	Sql_GetData(handle, 8, &column, nullptr); data.mother_id = atoi(column);
+	Sql_GetData(handle, 9, &column, nullptr); data.elemental_id = atoi(column);
+	Sql_GetData(handle,10, &column, nullptr); data.delete_date = strtoul(column, nullptr, 10);
 
-	Sql_EscapeStringLen(sql_handle, esc_name, name, zmin(len, NAME_LENGTH));
-	Sql_FreeResult(sql_handle);
+	Sql_FreeResult(handle);
 
 	//check for config char del condition [Lupus]
-	if( ( charserv_config.char_config.char_del_level > 0 && base_level >= charserv_config.char_config.char_del_level )
-	 || ( charserv_config.char_config.char_del_level < 0 && base_level <= -charserv_config.char_config.char_del_level )
+	if( ( charserv_config.char_config.char_del_level > 0 && data.base_level >= charserv_config.char_config.char_del_level )
+	 || ( charserv_config.char_config.char_del_level < 0 && data.base_level <= -charserv_config.char_config.char_del_level )
 	) {
-			ShowInfo("Char deletion aborted: %s, BaseLevel: %i\n", name, base_level);
+			ShowInfo("Char deletion aborted: %s, BaseLevel: %i\n", data.name, data.base_level);
 			return CHAR_DELETE_BASELEVEL;
 	}
 
-	if (charserv_config.char_config.char_del_restriction&CHAR_DEL_RESTRICT_GUILD && guild_id) // character is in guild
+	if (charserv_config.char_config.char_del_restriction&CHAR_DEL_RESTRICT_GUILD && data.guild_id) // character is in guild
 	{
-		ShowInfo("Char deletion aborted: %s, Guild ID: %i\n", name, guild_id);
+		ShowInfo("Char deletion aborted: %s, Guild ID: %i\n", data.name, data.guild_id);
 		return CHAR_DELETE_GUILD;
 	}
 
-	if (charserv_config.char_config.char_del_restriction&CHAR_DEL_RESTRICT_PARTY && party_id) // character is in party
+	if (charserv_config.char_config.char_del_restriction&CHAR_DEL_RESTRICT_PARTY && data.party_id) // character is in party
 	{
-		ShowInfo("Char deletion aborted: %s, Party ID: %i\n", name, party_id);
+		ShowInfo("Char deletion aborted: %s, Party ID: %i\n", data.name, data.party_id);
 		return CHAR_DELETE_PARTY;
 	}
 
-	if( charserv_config.char_config.char_del_delay > 0 && ( !delete_date || delete_date > time(nullptr) ) ){ // not queued or delay not yet passed
-		ShowInfo("Char deletion aborted: %s, Time was not set or has not been reached ye\n", name );
+	if( charserv_config.char_config.char_del_delay > 0 && ( !data.delete_date || data.delete_date > time(nullptr) ) ){ // not queued or delay not yet passed
+		ShowInfo("Char deletion aborted: %s, Time was not set or has not been reached yet\n", data.name );
 		return CHAR_DELETE_TIME;
 	}
 
+	if( SQL_ERROR == Sql_Query(handle, "SELECT `guild_id` FROM `%s` WHERE `char_id` = '%d'", schema_config.guild_db, char_id) ){
+		Sql_ShowDebug(handle);
+		return CHAR_DELETE_DATABASE;
+	}
+
+	data.guild_master = Sql_NumRows(handle) > 0;
+	Sql_FreeResult(handle);
+
+	return CHAR_DELETE_OK;
+}
+
+/// Deletes everything of the character. Runs in a thread.
+/// @return false if something failed. Everything is tried anyway, because not all database engines can take it back.
+static bool char_delete_tosql( Sql* handle, const s_char_delete& data ){
+	uint32 char_id = data.char_id;
+	bool success = true;
+
+	auto failed = [handle, &success](){
+		Sql_ShowDebug( handle );
+		success = false;
+	};
+
 	/* Divorce [Wizputer] */
-	if( partner_id )
-		char_divorce_char_sql(char_id, partner_id);
+	if( data.partner_id )
+		success &= char_divorce_char_tosql( handle, char_id, data.partner_id );
 
 	/* De-addopt [Zephyrus] */
-	if( father_id || mother_id )
+	if( data.father_id || data.mother_id )
+	{ // Char is Baby
+		if( SQL_ERROR == Sql_Query(handle, "UPDATE `%s` SET `child`='0' WHERE `char_id`='%d' OR `char_id`='%d'", schema_config.char_db, data.father_id, data.mother_id) )
+			failed();
+		if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `id` = '410' AND (`char_id`='%d' OR `char_id`='%d')", schema_config.skill_db, data.father_id, data.mother_id) )
+			failed();
+	}
+
+	/* delete char's pet */
+	//Delete the hatched pet if you have one...
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id`='%d' AND `incubate` = '0'", schema_config.pet_db, char_id) )
+		failed();
+
+	//Delete all pets that are stored in eggs (inventory + cart)
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` USING `%s` JOIN `%s` ON `pet_id` = `card1`|`card2`<<16 WHERE `%s`.char_id = '%d' AND card0 = 256", schema_config.pet_db, schema_config.pet_db, schema_config.inventory_db, schema_config.inventory_db, char_id) )
+		failed();
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` USING `%s` JOIN `%s` ON `pet_id` = `card1`|`card2`<<16 WHERE `%s`.char_id = '%d' AND card0 = 256", schema_config.pet_db, schema_config.pet_db, schema_config.cart_db, schema_config.cart_db, char_id) )
+		failed();
+
+	/* remove homunculus */
+	if( data.hom_id )
+		success &= homunculus_delete( handle, data.hom_id );
+
+	/* remove elemental */
+	if( data.elemental_id )
+		success &= elemental_delete( handle, data.elemental_id );
+
+	/* remove mercenary data */
+	success &= mercenary_owner_delete( handle, char_id );
+
+	/* delete char's friends list */
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id` = '%d'", schema_config.friend_db, char_id) )
+		failed();
+
+	/* delete char from other's friend list */
+	//NOTE: Won't this cause problems for people who are already online? [Skotlex]
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `friend_id` = '%d'", schema_config.friend_db, char_id) )
+		failed();
+
+#ifdef HOTKEY_SAVING
+	/* delete hotkeys */
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.hotkey_db, char_id) )
+		failed();
+#endif
+
+	/* delete inventory */
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.inventory_db, char_id) )
+		failed();
+
+	/* delete cart inventory */
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.cart_db, char_id) )
+		failed();
+
+	/* delete memo areas */
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.memo_db, char_id) )
+		failed();
+
+	/* delete character registry */
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.char_reg_str_table, char_id) )
+		failed();
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.char_reg_num_table, char_id) )
+		failed();
+
+	/* delete skills */
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.skill_db, char_id) )
+		failed();
+	
+	/* delete mails and attachments, where the receiver was the deleted character */
+	if (SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `dest_id`='%d'", schema_config.mail_db, char_id))
+		failed();
+
+	/* mark mails as sent from server, where the sender was the deleted character */
+	if (SQL_ERROR == Sql_Query(handle, "UPDATE `%s` SET `send_id`='0' WHERE `send_id`='%d'", schema_config.mail_db, char_id))
+		failed();
+
+#ifdef ENABLE_SC_SAVING
+	/* status changes */
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `account_id` = '%d' AND `char_id`='%d'", schema_config.scdata_db, data.account_id, char_id) )
+		failed();
+#endif
+
+	/* bonus_scripts */
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id` = '%d'", schema_config.bonus_script_db, char_id) )
+		failed();
+
+	/* Quest Data */
+	if (SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id` = '%d'", schema_config.quest_db, char_id))
+		failed();
+
+	/* Achievement Data */
+	if (SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id` = '%d'", schema_config.achievement_table, char_id))
+		failed();
+
+	/* delete character */
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.char_db, char_id) )
+		failed();
+
+	return success;
+}
+
+/// Leaves the party and the guild, tells it to the map-servers and deletes the character
+static void char_delete_checked( std::shared_ptr<s_char_delete> data, std::function<void( enum e_char_del_response )> done ){
+	if( data->father_id || data->mother_id )
 	{ // Char is Baby
 		unsigned char buf[64];
 
-		if( SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `child`='0' WHERE `char_id`='%d' OR `char_id`='%d'", schema_config.char_db, father_id, mother_id) )
-			Sql_ShowDebug(sql_handle);
-		if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `id` = '410' AND (`char_id`='%d' OR `char_id`='%d')", schema_config.skill_db, father_id, mother_id) )
-			Sql_ShowDebug(sql_handle);
-
 		WBUFW(buf,0) = 0x2b25;
-		WBUFL(buf,2) = father_id;
-		WBUFL(buf,6) = mother_id;
-		WBUFL(buf,10) = char_id; // Baby
+		WBUFL(buf,2) = data->father_id;
+		WBUFL(buf,6) = data->mother_id;
+		WBUFL(buf,10) = data->char_id; // Baby
 		chmapif_sendall(buf,14);
 	}
 
 	//Make the character leave the party [Skotlex]
-	if (party_id)
-		inter_party_leave(party_id, account_id, char_id, name);
+	if( data->party_id )
+		inter_party_leave( data->party_id, data->account_id, data->char_id, data->name );
 
-	/* delete char's pet */
-	//Delete the hatched pet if you have one...
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id`='%d' AND `incubate` = '0'", schema_config.pet_db, char_id) )
-		Sql_ShowDebug(sql_handle);
+	// It also changes the partner and the parents
+	char_save_run_after_all( data->account_id, [data]( Sql* handle ){
+		return char_delete_tosql( handle, *data );
+	}, [data, done]( bool success ){
+		if( !success ){
+			done( CHAR_DELETE_DATABASE );
+			return;
+		}
 
-	//Delete all pets that are stored in eggs (inventory + cart)
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` USING `%s` JOIN `%s` ON `pet_id` = `card1`|`card2`<<16 WHERE `%s`.char_id = '%d' AND card0 = 256", schema_config.pet_db, schema_config.pet_db, schema_config.inventory_db, schema_config.inventory_db, char_id) )
-		Sql_ShowDebug(sql_handle);
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` USING `%s` JOIN `%s` ON `pet_id` = `card1`|`card2`<<16 WHERE `%s`.char_id = '%d' AND card0 = 256", schema_config.pet_db, schema_config.pet_db, schema_config.cart_db, schema_config.cart_db, char_id) )
-		Sql_ShowDebug(sql_handle);
+		if( data->partner_id )
+			chmapif_send_ackdivorce( data->char_id, data->partner_id );
 
-	/* remove homunculus */
-	if( hom_id )
-		mapif_homunculus_delete(hom_id);
+		if( charserv_config.log_char ){
+			char esc_name[NAME_LENGTH*2+1];
 
-	/* remove elemental */
-	if (elemental_id)
-		mapif_elemental_delete(elemental_id);
+			Sql_EscapeStringLen( sql_handle, esc_name, data->name, strnlen( data->name, NAME_LENGTH ) );
+			inter_log_query( "INSERT INTO `%s`(`time`, `account_id`,`char_num`,`char_msg`,`name`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%d', '%d', 'Deleted char (CID %d)', '%s')",
+				schema_config.charlog_db, static_cast<int64>( time( nullptr ) ), data->account_id, 0, data->char_id, esc_name );
+		}
 
-	/* remove mercenary data */
-	mercenary_owner_delete(char_id);
+		if( data->guild_master )
+			mapif_parse_BreakGuild( 0, data->guild_id );
+		else if( data->guild_id )
+			inter_guild_leave( data->guild_id, data->account_id, data->char_id );// Leave your guild.
 
-	/* delete char's friends list */
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id` = '%d'", schema_config.friend_db, char_id) )
-		Sql_ShowDebug(sql_handle);
+		done( CHAR_DELETE_OK );
+	} );
+}
 
-	/* delete char from other's friend list */
-	//NOTE: Won't this cause problems for people who are already online? [Skotlex]
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `friend_id` = '%d'", schema_config.friend_db, char_id) )
-		Sql_ShowDebug(sql_handle);
+void char_delete( uint32 account_id, uint32 char_id, std::function<void( enum e_char_del_response )> done ){
+	std::shared_ptr<s_char_delete> data = std::make_shared<s_char_delete>();
 
-#ifdef HOTKEY_SAVING
-	/* delete hotkeys */
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.hotkey_db, char_id) )
-		Sql_ShowDebug(sql_handle);
-#endif
+	data->account_id = account_id;
+	data->char_id = char_id;
 
-	/* delete inventory */
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.inventory_db, char_id) )
-		Sql_ShowDebug(sql_handle);
+	char_save_run( account_id, [data]( Sql* handle ){
+		data->result = char_delete_check( handle, *data );
 
-	/* delete cart inventory */
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.cart_db, char_id) )
-		Sql_ShowDebug(sql_handle);
-
-	/* delete memo areas */
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.memo_db, char_id) )
-		Sql_ShowDebug(sql_handle);
-
-	/* delete character registry */
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.char_reg_str_table, char_id) )
-		Sql_ShowDebug(sql_handle);
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.char_reg_num_table, char_id) )
-		Sql_ShowDebug(sql_handle);
-
-	/* delete skills */
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.skill_db, char_id) )
-		Sql_ShowDebug(sql_handle);
-	
-	/* delete mails and attachments, where the receiver was the deleted character */
-	if (SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `dest_id`='%d'", schema_config.mail_db, char_id))
-		Sql_ShowDebug(sql_handle);
-
-	/* mark mails as sent from server, where the sender was the deleted character */
-	if (SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `send_id`='0' WHERE `send_id`='%d'", schema_config.mail_db, char_id))
-		Sql_ShowDebug(sql_handle);
-
-#ifdef ENABLE_SC_SAVING
-	/* status changes */
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `account_id` = '%d' AND `char_id`='%d'", schema_config.scdata_db, account_id, char_id) )
-		Sql_ShowDebug(sql_handle);
-#endif
-
-	/* bonus_scripts */
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id` = '%d'", schema_config.bonus_script_db, char_id) )
-		Sql_ShowDebug(sql_handle);
-
-	/* Quest Data */
-	if (SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id` = '%d'", schema_config.quest_db, char_id))
-		Sql_ShowDebug(sql_handle);
-
-	/* Achievement Data */
-	if (SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id` = '%d'", schema_config.achievement_table, char_id))
-		Sql_ShowDebug(sql_handle);
-
-	if (charserv_config.log_char) {
-		inter_log_query( "INSERT INTO `%s`(`time`, `account_id`,`char_num`,`char_msg`,`name`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%d', '%d', 'Deleted char (CID %d)', '%s')",
-			schema_config.charlog_db, static_cast<int64>( time( nullptr ) ), account_id, 0, char_id, esc_name );
-	}
-
-	/* delete character */
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id`='%d'", schema_config.char_db, char_id) )
-		Sql_ShowDebug(sql_handle);
-
-	/* No need as we used inter_guild_leave [Skotlex]
-	// Also delete info from guildtables.
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id`='%d'", guild_member_db, char_id) )
-		Sql_ShowDebug(sql_handle);
-	*/
-
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `guild_id` FROM `%s` WHERE `char_id` = '%d'", schema_config.guild_db, char_id) )
-		Sql_ShowDebug(sql_handle);
-	else if( Sql_NumRows(sql_handle) > 0 )
-		mapif_parse_BreakGuild(0,guild_id);
-	else if( guild_id )
-		inter_guild_leave(guild_id, account_id, char_id);// Leave your guild.
-
-	// refresh character list cache
-	sd->found_char[i] = -1;
-
-	return CHAR_DELETE_OK;
+		return true;
+	}, [data, done]( bool success ){
+		if( !success ){
+			done( CHAR_DELETE_DATABASE );
+		}else if( data->result != CHAR_DELETE_OK ){
+			done( data->result );
+		}else{
+			char_delete_checked( data, done );
+		}
+	} );
 }
 
 /**

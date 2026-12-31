@@ -83,9 +83,9 @@ bool mapif_elemental_load(int32 ele_id, uint32 char_id, struct s_elemental *ele)
 	return true;
 }
 
-bool mapif_elemental_delete(int32 ele_id) {
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `ele_id` = '%d'", schema_config.elemental_db, ele_id) ) {
-		Sql_ShowDebug(sql_handle);
+bool elemental_delete( Sql* handle, int32 ele_id ) {
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `ele_id` = '%d'", schema_config.elemental_db, ele_id) ) {
+		Sql_ShowDebug(handle);
 		return false;
 	}
 
@@ -122,7 +122,7 @@ void mapif_elemental_deleted(int32 fd, unsigned char flag) {
 }
 
 void mapif_parse_elemental_delete(int32 fd, int32 ele_id) {
-	bool result = mapif_elemental_delete(ele_id);
+	bool result = elemental_delete( sql_handle, ele_id);
 	mapif_elemental_deleted(fd, result);
 }
 

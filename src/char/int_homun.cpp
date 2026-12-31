@@ -279,12 +279,12 @@ bool mapif_homunculus_load(int32 homun_id, struct s_homunculus* hd)
 	return true;
 }
 
-bool mapif_homunculus_delete(int32 homun_id)
+bool homunculus_delete( Sql* handle, int32 homun_id )
 {
-	if( SQL_ERROR == Sql_Query( sql_handle, "DELETE FROM `%s` WHERE `homun_id` = '%u'", schema_config.skillcooldown_homunculus_db, homun_id )
-	 || SQL_ERROR == Sql_Query( sql_handle, "DELETE FROM `%s` WHERE `homun_id` = '%u'", schema_config.skill_homunculus_db, homun_id )
-	 || SQL_ERROR == Sql_Query( sql_handle, "DELETE FROM `%s` WHERE `homun_id` = '%u'", schema_config.homunculus_db, homun_id ) ){
-		Sql_ShowDebug(sql_handle);
+	if( SQL_ERROR == Sql_Query( handle, "DELETE FROM `%s` WHERE `homun_id` = '%u'", schema_config.skillcooldown_homunculus_db, homun_id )
+	 || SQL_ERROR == Sql_Query( handle, "DELETE FROM `%s` WHERE `homun_id` = '%u'", schema_config.skill_homunculus_db, homun_id )
+	 || SQL_ERROR == Sql_Query( handle, "DELETE FROM `%s` WHERE `homun_id` = '%u'", schema_config.homunculus_db, homun_id ) ){
+		Sql_ShowDebug(handle);
 		return false;
 	}
 	ShowInfo("Homunculus '%d' has been deleted.\n", homun_id);
@@ -321,7 +321,7 @@ void mapif_parse_homunculus_create(int32 fd, int32 len, uint32 account_id, struc
 
 void mapif_parse_homunculus_delete(int32 fd, int32 homun_id)
 {
-	bool result = mapif_homunculus_delete(homun_id);
+	bool result = homunculus_delete( sql_handle, homun_id);
 	mapif_homunculus_deleted(fd, result);
 }
 

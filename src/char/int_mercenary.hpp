@@ -14,7 +14,8 @@ int32 inter_mercenary_parse_frommap(int32 fd);
 // Mercenary Owner Database
 bool mercenary_owner_fromsql(Sql* handle, uint32 char_id, struct mmo_charstatus *status);
 bool mercenary_owner_tosql(Sql* handle, uint32 char_id, const struct mmo_charstatus *status);
-bool mercenary_owner_delete(uint32 char_id);
+/// Can run in a thread
+bool mercenary_owner_delete( Sql* handle, uint32 char_id );
 
 bool mapif_mercenary_delete(int32 merc_id);
 

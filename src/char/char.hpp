@@ -345,11 +345,13 @@ bool char_mmo_chars_load( Sql* handle, uint32 account_id, char_list& list );
 /// Creates the list for the client
 /// @param loaded: Characters that were already loaded or nullptr to load them now
 int32 char_mmo_chars_tobuf( char_session_data& sd, const char_list& list, CHARACTER_INFO chars[], uint8* count = nullptr );
-enum e_char_del_response char_delete(struct char_session_data* sd, uint32 char_id);
+/// Deletes a character
+/// @param done: Receives the result
+void char_delete( uint32 account_id, uint32 char_id, std::function<void( enum e_char_del_response )> done );
 /// Renames a character to the new name of the session
 /// @param done: Receives the result for the client
 void char_rename_char_sql( char_session_data& sd, uint32 char_id, std::function<void( int32 result )> done );
-int32 char_divorce_char_sql(int32 partner_id1, int32 partner_id2);
+void char_divorce_char_sql( int32 partner_id1, int32 partner_id2 );
 int32 char_memitemdata_to_sql(Sql* handle, const struct item items[], int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id);
 bool char_memitemdata_from_sql(Sql* handle, struct s_storage* p, int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id);
 

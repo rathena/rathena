@@ -764,6 +764,40 @@ bool chclif_delchar_check(struct char_session_data *sd, char *delcode, uint8 fla
 	return false;
 }
 
+/// Deletes a character of the client
+/// @param done: Receives the result if the client is still connected
+static void chclif_delete_char( int32 fd, char_session_data& session_data, uint32 char_id, std::function<void( char_session_data& sd, enum e_char_del_response result )> done ){
+	size_t i;
+
+	ARR_FIND( 0, MAX_CHARS, i, session_data.found_char[i] == char_id );
+
+	// Such a character does not exist in the account
+	if( i == MAX_CHARS ){
+		ShowInfo( "Char deletion aborted: Account ID: %u, Character ID: %u\n", session_data.account_id, char_id );
+		done( session_data, CHAR_DELETE_NOTFOUND );
+		return;
+	}
+
+	uint32 id = chclif_loading_start( session_data );
+
+	char_delete( session_data.account_id, char_id, [fd, id, i, done]( enum e_char_del_response result ){
+		char_session_data* sd = chclif_loading_session( fd, id );
+
+		if( sd == nullptr ){
+			return;
+		}
+
+		sd->loading--;
+
+		if( result == CHAR_DELETE_OK ){
+			// refresh character list cache
+			sd->found_char[i] = -1;
+		}
+
+		done( *sd, result );
+	} );
+}
+
 // CH: <0829>.W <char id>.L <birth date:YYMMDD>.6B
 bool chclif_parse_char_delete2_accept( int32 fd, char_session_data& sd ){
 	const PACKET_CH_DELETE_CHAR3* p = reinterpret_cast<PACKET_CH_DELETE_CHAR3*>( RFIFOP( fd, 0 ) );
@@ -792,37 +826,39 @@ bool chclif_parse_char_delete2_accept( int32 fd, char_session_data& sd ){
 		return true;
 	}
 
-	switch( char_delete( &sd, char_id ) ){
-		// success
-		case CHAR_DELETE_OK:
+	chclif_delete_char( fd, sd, char_id, [fd, char_id]( char_session_data& sd, enum e_char_del_response result ){
+		switch( result ){
+			// success
+			case CHAR_DELETE_OK:
 #if PACKETVER >= 20130000
-			chclif_load_list( fd, sd, [char_id]( int32 fd, char_session_data& sd, const char_list& list ){
-				chclif_mmo_char_send( fd, sd, list );
-				chclif_char_delete2_accept_ack( fd, char_id, 1 );
-			} );
+				chclif_load_list( fd, sd, [char_id]( int32 fd, char_session_data& sd, const char_list& list ){
+					chclif_mmo_char_send( fd, sd, list );
+					chclif_char_delete2_accept_ack( fd, char_id, 1 );
+				} );
 #else
-			chclif_char_delete2_accept_ack( fd, char_id, 1 );
+				chclif_char_delete2_accept_ack( fd, char_id, 1 );
 #endif
-			break;
-		// data error
-		case CHAR_DELETE_DATABASE:
-		// character not found
-		case CHAR_DELETE_NOTFOUND:
-			chclif_char_delete2_accept_ack( fd, char_id, 3 );
-			break;
-		// in a party
-		case CHAR_DELETE_PARTY:
-		// in a guild
-		case CHAR_DELETE_GUILD:
-		// character level config restriction
-		case CHAR_DELETE_BASELEVEL:
-			chclif_char_delete2_accept_ack( fd, char_id, 2 );
-			break;
-		// not queued or delay not yet passed
-		case CHAR_DELETE_TIME:
-			chclif_char_delete2_accept_ack( fd, char_id, 4 );
-			break;
-	}
+				break;
+			// data error
+			case CHAR_DELETE_DATABASE:
+			// character not found
+			case CHAR_DELETE_NOTFOUND:
+				chclif_char_delete2_accept_ack( fd, char_id, 3 );
+				break;
+			// in a party
+			case CHAR_DELETE_PARTY:
+			// in a guild
+			case CHAR_DELETE_GUILD:
+			// character level config restriction
+			case CHAR_DELETE_BASELEVEL:
+				chclif_char_delete2_accept_ack( fd, char_id, 2 );
+				break;
+			// not queued or delay not yet passed
+			case CHAR_DELETE_TIME:
+				chclif_char_delete2_accept_ack( fd, char_id, 4 );
+				break;
+		}
+	} );
 
 	return true;
 }
@@ -1446,24 +1482,26 @@ bool chclif_parse_delchar( int fd, struct char_session_data& sd ){
 	}
 
 	/* Delete character */
-	switch( char_delete(&sd,cid) ){
-		case CHAR_DELETE_OK:
-			// Char successfully deleted.
-			chclif_delchar( fd );
-			break;
-		case CHAR_DELETE_DATABASE:
-		case CHAR_DELETE_BASELEVEL:
-		case CHAR_DELETE_TIME:
-			chclif_refuse_delchar(fd, 0);
-			break;
-		case CHAR_DELETE_NOTFOUND:
-			chclif_refuse_delchar(fd, 1);
-			break;
-		case CHAR_DELETE_GUILD:
-		case CHAR_DELETE_PARTY:
-			chclif_refuse_delchar(fd, 2);
-			break;
-	}
+	chclif_delete_char( fd, sd, cid, [fd]( char_session_data& sd, enum e_char_del_response result ){
+		switch( result ){
+			case CHAR_DELETE_OK:
+				// Char successfully deleted.
+				chclif_delchar( fd );
+				break;
+			case CHAR_DELETE_DATABASE:
+			case CHAR_DELETE_BASELEVEL:
+			case CHAR_DELETE_TIME:
+				chclif_refuse_delchar(fd, 0);
+				break;
+			case CHAR_DELETE_NOTFOUND:
+				chclif_refuse_delchar(fd, 1);
+				break;
+			case CHAR_DELETE_GUILD:
+			case CHAR_DELETE_PARTY:
+				chclif_refuse_delchar(fd, 2);
+				break;
+		}
+	} );
 
 	return true;
 }

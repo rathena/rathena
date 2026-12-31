@@ -55,18 +55,29 @@ bool mercenary_owner_tosql(Sql* handle, uint32 char_id, const struct mmo_charsta
 	return true;
 }
 
-bool mercenary_owner_delete(uint32 char_id)
+bool mercenary_owner_delete( Sql* handle, uint32 char_id )
 {
-	if (SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `mer_id` IN ( SELECT `merc_id` FROM `%s` WHERE `char_id` = '%d' )", schema_config.skillcooldown_mercenary_db, schema_config.mercenary_owner_db, char_id))
-		Sql_ShowDebug(sql_handle);
+	bool success = true;
 
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id` = '%d'", schema_config.mercenary_owner_db, char_id) )
-		Sql_ShowDebug(sql_handle);
+	if (SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `mer_id` IN ( SELECT `merc_id` FROM `%s` WHERE `char_id` = '%d' )", schema_config.skillcooldown_mercenary_db, schema_config.mercenary_owner_db, char_id))
+	{
+		Sql_ShowDebug(handle);
+		success = false;
+	}
 
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id` = '%d'", schema_config.mercenary_db, char_id) )
-		Sql_ShowDebug(sql_handle);
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id` = '%d'", schema_config.mercenary_owner_db, char_id) )
+	{
+		Sql_ShowDebug(handle);
+		success = false;
+	}
 
-	return true;
+	if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id` = '%d'", schema_config.mercenary_db, char_id) )
+	{
+		Sql_ShowDebug(handle);
+		success = false;
+	}
+
+	return success;
 }
 
 bool mapif_mercenary_save(struct s_mercenary* merc)
