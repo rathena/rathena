@@ -8559,8 +8559,12 @@ static const struct _battle_data {
 	{ "skill_steal_random_options",         &battle_config.skill_steal_random_options,      0,      0,      1,              },
 	{ "motd_type",                          &battle_config.motd_type,                       0,      0,      1,              },
 	{ "exp_calc_type",                      &battle_config.exp_calc_type,                   0,      0,      2,              },
+#ifdef RENEWAL
+	{ "exp_bonus_attacker",                 &battle_config.exp_bonus_attacker,              5,      0,      INT_MAX,        },
+#else
 	{ "exp_bonus_attacker",                 &battle_config.exp_bonus_attacker,              25,     0,      INT_MAX,        },
-	{ "exp_bonus_max_attacker",             &battle_config.exp_bonus_max_attacker,          12,     2,      INT_MAX,        },
+#endif
+	{ "exp_bonus_max_attacker",             &battle_config.exp_bonus_max_attacker,          21,     2,      INT_MAX,        },
 	{ "exp_bonus_nodamage_attacker",        &battle_config.exp_bonus_nodamage_attacker,     0,      0,      1,              },
 	{ "min_skill_delay_limit",              &battle_config.min_skill_delay_limit,           100,    10,     INT_MAX,        },
 	{ "amotion_min_skill_delay",            &battle_config.amotion_min_skill_delay,         0,      0,      1,              },
