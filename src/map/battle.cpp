@@ -4575,8 +4575,11 @@ static void battle_attack_sc_bonus(struct Damage* wd, block_list *src, block_lis
 #endif
 		if (sc->getSCE(SC_SPIRIT)) {
 			if (skill_id == AS_SONICBLOW && sc->getSCE(SC_SPIRIT)->val2 == SL_ASSASIN) {
-				ATK_ADDRATE(wd->damage, wd->damage2, map_flag_gvg2(src->m) ? 25 : 100); //+25% dmg on woe/+100% dmg on nonwoe
-				RE_ALLATK_ADDRATE(wd, map_flag_gvg2(src->m) ? 25 : 100); //+25% dmg on woe/+100% dmg on nonwoe
+				// +25% damage on GVG/BG, +100% elsewhere
+				int32 rate = (map_flag_gvg2(src->m) || map_getmapflag(src->m, MF_BATTLEGROUND)) ? 25 : 100;
+
+				ATK_ADDRATE(wd->damage, wd->damage2, rate);
+				RE_ALLATK_ADDRATE(wd, rate);
 			} else if (skill_id == CR_SHIELDBOOMERANG && sc->getSCE(SC_SPIRIT)->val2 == SL_CRUSADER) {
 				ATK_ADDRATE(wd->damage, wd->damage2, 100);
 				RE_ALLATK_ADDRATE(wd, 100);

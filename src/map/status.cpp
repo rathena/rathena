@@ -1719,7 +1719,7 @@ int32 status_damage(block_list *src,block_list *target,int64 dhp, int64 dsp, int
 		}
 	}
 
-	if( sc && sc->getSCE(SC_KAIZEL) && !map_flag_gvg2(target->m) ) { // flag&8 = disable Kaizel
+	if( sc && sc->getSCE(SC_KAIZEL) && !map_flag_gvg2(target->m) && !map_getmapflag(target->m, MF_BATTLEGROUND) ) { // flag&8 = disable Kaizel
 		int32 time = skill_get_time2(SL_KAIZEL,sc->getSCE(SC_KAIZEL)->val1);
 		// Look for Osiris Card's bonus effect on the character and revive 100% or revive normally
 		if ( target->type == BL_PC && BL_CAST(BL_PC,target)->special_state.restart_full_recover )
