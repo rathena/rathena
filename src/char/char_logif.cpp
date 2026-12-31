@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include <common/showmsg.hpp>
 #include <common/socket.hpp>
@@ -382,16 +384,14 @@ int32 chlogif_parse_keepalive(int32 fd){
 
 /**
  * Performs the necessary operations when changing a character's sex, such as
- * correcting the job class and unequipping items, and propagating the
- * information to the guild data.
+ * correcting the job class and unequipping items.
+ * Runs in a thread
  *
  * @param sex      The new sex (SEX_MALE or SEX_FEMALE).
- * @param acc      The character's account ID.
  * @param char_id  The character ID.
  * @param class_   The character's current job class.
- * @param guild_id The character's guild ID.
  */
-void chlogif_parse_change_sex_sub(int32 sex, int32 acc, int32 char_id, int32 class_, int32 guild_id)
+static bool chlogif_change_sex( Sql* handle, int32 sex, int32 char_id, int32 class_ )
 {
 	// job modification
 	switch (class_)
@@ -458,13 +458,97 @@ void chlogif_parse_change_sex_sub(int32 sex, int32 acc, int32 char_id, int32 cla
 		break;
 	}
 
-	if (SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `equip` = '0', `equip_switch` = '0' WHERE `char_id` = '%d'", schema_config.inventory_db, char_id))
-		Sql_ShowDebug(sql_handle);
+	if (SQL_ERROR == Sql_Query(handle, "UPDATE `%s` SET `equip` = '0', `equip_switch` = '0' WHERE `char_id` = '%d'", schema_config.inventory_db, char_id)) {
+		Sql_ShowDebug(handle);
+		return false;
+	}
 
-	if (SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `class` = '%d', `body` = '%d', `weapon` = '0', `shield` = '0', `head_top` = '0', `head_mid` = '0', `head_bottom` = '0', `robe` = '0', `sex` = '%c' WHERE `char_id` = '%d'", schema_config.char_db, class_, class_, sex == SEX_MALE ? 'M' : 'F', char_id))
-		Sql_ShowDebug(sql_handle);
-	if (guild_id) // If there is a guild, update the guild_member data [Skotlex]
-		inter_guild_sex_changed(guild_id, acc, char_id, sex);
+	if (SQL_ERROR == Sql_Query(handle, "UPDATE `%s` SET `class` = '%d', `body` = '%d', `weapon` = '0', `shield` = '0', `head_top` = '0', `head_mid` = '0', `head_bottom` = '0', `robe` = '0', `sex` = '%c' WHERE `char_id` = '%d'", schema_config.char_db, class_, class_, sex == SEX_MALE ? 'M' : 'F', char_id)) {
+		Sql_ShowDebug(handle);
+		return false;
+	}
+
+	return true;
+}
+
+/// Character whose sex is changed
+struct s_sex_change{
+	int32 char_id;
+	int32 class_;
+	int32 guild_id;
+};
+
+/**
+ * Changes the sex of one or all characters of an account in a thread, updates
+ * the guild data and informs the map-servers
+ *
+ * @param account_id The account ID.
+ * @param char_id    The character ID or 0 for all characters of the account.
+ * @param sex        The new sex (SEX_MALE or SEX_FEMALE).
+ */
+static void chlogif_change_sex_sql( uint32 account_id, uint32 char_id, int32 sex )
+{
+	std::shared_ptr<std::vector<s_sex_change>> characters = std::make_shared<std::vector<s_sex_change>>();
+
+	char_save_run( account_id, [characters, account_id, char_id, sex]( Sql* handle ){
+		// It could run again
+		characters->clear();
+
+		return char_save_transaction( handle, [&](){
+			std::string condition = char_id != 0 ? "`char_id` = '" + std::to_string( char_id ) + "'" : "`account_id` = '" + std::to_string( account_id ) + "'";
+			char* data;
+
+			// get characters
+			if( SQL_ERROR == Sql_Query( handle, "SELECT `char_id`, `class`, `guild_id` FROM `%s` WHERE %s LIMIT %d", schema_config.char_db, condition.c_str(), MAX_CHARS ) ){
+				Sql_ShowDebug( handle );
+				return false;
+			}
+
+			while( SQL_SUCCESS == Sql_NextRow( handle ) ){
+				s_sex_change character;
+
+				Sql_GetData( handle, 0, &data, nullptr ); character.char_id = atoi( data );
+				Sql_GetData( handle, 1, &data, nullptr ); character.class_ = atoi( data );
+				Sql_GetData( handle, 2, &data, nullptr ); character.guild_id = atoi( data );
+
+				characters->push_back( character );
+			}
+
+			Sql_FreeResult( handle );
+
+			for( const s_sex_change& character : *characters ){
+				if( !chlogif_change_sex( handle, sex, character.char_id, character.class_ ) ){
+					return false;
+				}
+			}
+
+			return true;
+		} );
+	}, [characters, account_id, char_id, sex]( bool success ){
+		if( success ){
+			for( const s_sex_change& character : *characters ){
+				if( character.guild_id ) // If there is a guild, update the guild_member data [Skotlex]
+					inter_guild_sex_changed( character.guild_id, account_id, character.char_id, sex );
+			}
+		}
+
+		if( char_id != 0 ){
+			if( !success || characters->empty() ){
+				return;
+			}
+
+			// disconnect player if online on char-server
+			char_disconnect_player( account_id );
+		}
+
+		// notify all mapservers about this change
+		unsigned char buf[7];
+
+		WBUFW(buf,0) = 0x2b0d;
+		WBUFL(buf,2) = account_id;
+		WBUFB(buf,6) = sex;
+		chmapif_sendall(buf, 7);
+	} );
 }
 
 int32 chlogif_parse_ackchangesex(int32 fd)
@@ -472,39 +556,16 @@ int32 chlogif_parse_ackchangesex(int32 fd)
 	if (RFIFOREST(fd) < 7)
 		return 0;
 	else {
-		unsigned char buf[7];
 		uint32 acc = RFIFOL(fd,2);
 		int32 sex = RFIFOB(fd,6);
 		RFIFOSKIP(fd,7);
 
-		if (acc > 0) { // TODO: Is this even possible?
-			unsigned char i;
-			int32 char_id = 0, class_ = 0, guild_id = 0;
-			std::shared_ptr<struct auth_node> node = util::umap_find( char_get_authdb(), acc );
-			SqlStmt stmt{ *sql_handle };
+		std::shared_ptr<struct auth_node> node = util::umap_find( char_get_authdb(), acc );
 
-			if (node != nullptr)
-				node->sex = sex;
+		if (node != nullptr)
+			node->sex = sex;
 
-			// get characters
-			if (SQL_ERROR == stmt.Prepare( "SELECT `char_id`, `class`, `guild_id` FROM `%s` WHERE `account_id` = '%d'", schema_config.char_db, acc) || stmt.Execute()) {
-				SqlStmt_ShowDebug(stmt);
-			}
-
-			stmt.BindColumn(0, SQLDT_INT32, &char_id);
-			stmt.BindColumn(1, SQLDT_INT16, &class_);
-			stmt.BindColumn(2, SQLDT_INT32, &guild_id);
-
-			for (i = 0; i < MAX_CHARS && SQL_SUCCESS == stmt.NextRow(); ++i) {
-				chlogif_parse_change_sex_sub(sex, acc, char_id, class_, guild_id);
-			}
-		}
-
-		// notify all mapservers about this change
-		WBUFW(buf,0) = 0x2b0d;
-		WBUFL(buf,2) = acc;
-		WBUFB(buf,6) = sex;
-		chmapif_sendall(buf, 7);
+		chlogif_change_sex_sql( acc, 0, sex );
 	}
 	return 1;
 }
@@ -514,43 +575,13 @@ int32 chlogif_parse_ackchangesex(int32 fd)
  * The information is updated on database, and the character is kicked if it
  * currently is online.
  *
+ * @param account_id The account ID.
  * @param char_id The character's ID.
  * @param sex     The new sex.
- * @retval 0 in case of success.
- * @retval 1 in case of failure.
  */
-int32 chlogif_parse_ackchangecharsex(int32 char_id, int32 sex)
+void chlogif_parse_ackchangecharsex(uint32 account_id, uint32 char_id, int32 sex)
 {
-	int32 class_ = 0, guild_id = 0, account_id = 0;
-	unsigned char buf[7];
-	char *data;
-
-	// get character data
-	if (SQL_ERROR == Sql_Query(sql_handle, "SELECT `account_id`,`class`,`guild_id` FROM `%s` WHERE `char_id` = '%d'", schema_config.char_db, char_id)) {
-		Sql_ShowDebug(sql_handle);
-		return 1;
-	}
-	if (Sql_NumRows(sql_handle) != 1 || SQL_ERROR == Sql_NextRow(sql_handle)) {
-		Sql_FreeResult(sql_handle);
-		return 1;
-	}
-
-	Sql_GetData(sql_handle, 0, &data, nullptr); account_id = atoi(data);
-	Sql_GetData(sql_handle, 1, &data, nullptr); class_ = atoi(data);
-	Sql_GetData(sql_handle, 2, &data, nullptr); guild_id = atoi(data);
-	Sql_FreeResult(sql_handle);
-
-	chlogif_parse_change_sex_sub(sex, account_id, char_id, class_, guild_id);
-
-	// disconnect player if online on char-server
-	char_disconnect_player(account_id);
-
-	// notify all mapservers about this change
-	WBUFW(buf,0) = 0x2b0d;
-	WBUFL(buf,2) = account_id;
-	WBUFB(buf,6) = sex;
-	chmapif_sendall(buf, 7);
-	return 0;
+	chlogif_change_sex_sql( account_id, char_id, sex );
 }
 
 int32 chlogif_parse_ack_global_accreg(int32 fd){

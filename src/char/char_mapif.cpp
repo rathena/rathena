@@ -891,7 +891,7 @@ int32 chmapif_parse_fwlog_changestatus(int32 fd){
 						break;
 					case CHRIF_OP_CHANGECHARSEX: // changecharsex
 						answer = false;
-						chlogif_parse_ackchangecharsex(t_cid, sex);
+						chlogif_parse_ackchangecharsex(t_aid, t_cid, sex);
 						break;
 				} //end switch operation
 			} //login is connected
