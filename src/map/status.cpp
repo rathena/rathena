@@ -8203,7 +8203,7 @@ static uint16 status_calc_speed(block_list *bl, status_change *sc, int32 speed)
 			val = max( val, -(sd->bonus.speed_rate + sd->bonus.speed_add_rate) );
 
 		// Marsh of Abyss disables all of the bonuses above
-		if( !sc->getSCE(SC_MARSHOFABYSS) )
+		if( !sc->hasSCE(SC_MARSHOFABYSS) )
 			speed_rate -= val;
 
 		if( speed_rate < 40 )
