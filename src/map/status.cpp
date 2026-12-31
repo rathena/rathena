@@ -12337,7 +12337,7 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 				val3 = 0;
 			break;
 		case SC_KYOUGAKU:
-			val2 = 2*val1 + rnd()%val1;
+			val2 = rnd_value(2 * val1, 3 * val1);
 			clif_status_change(bl,EFST_ACTIVE_MONSTER_TRANSFORM,1,0,1002,0,0);
 			break;
 		case SC_KAGEMUSYA:
