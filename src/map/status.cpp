@@ -5430,9 +5430,9 @@ void status_calc_regen_rate(block_list *bl, struct regen_data *regen, status_cha
 		if (regen->state.overweight)
 			regen->state.overweight = false; // 1x HP regen
 		else {
-			regen->rate.hp += 200;
+			regen->rate.hp += 100; // 2x natural HP regen
 			if (regen->sregen)
-				regen->sregen->rate.hp += 200;
+				regen->sregen->rate.hp += 200; // 3x skill HP regen
 		}
 	}
 
@@ -15537,9 +15537,9 @@ static int32 status_natural_heal(block_list* bl, va_list args)
 		if(!vd)
 			vd = status_get_viewdata(bl);
 		if(vd && vd->dead_sit == 2)
-			multi += 1; //This causes the interval to be halved
+			multi *= 2; //This causes the interval to be halved
 		if(regen->state.gc)
-			multi += 1; //This causes the interval to be halved
+			multi *= 2; //This causes the interval to be halved
 	}
 
 	// Natural Hp regen
