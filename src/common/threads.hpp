@@ -17,8 +17,8 @@
  *
  * Rules for the code that runs in a helper thread:
  * - It only uses data that was handed over to it. It never touches sessions, characters, monsters or other game data.
- * - It does not use aMalloc, aFree, StringBuf or timers, they belong to the main thread.
- * - It can use the Show* functions with messages of less than 2048 characters.
+ * - It does not use timers, DBMap or ERS, they belong to the main thread.
+ * - It can use aMalloc, aFree, StringBuf and the Show* functions.
  *
  * Signals are always handled by the main thread.
  * @param name: Name that is shown by the tools of the system, up to 15 characters
