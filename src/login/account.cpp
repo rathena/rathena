@@ -8,6 +8,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <vector>
 
 #include <common/malloc.hpp>
 #include <common/mmo.hpp>
@@ -102,6 +103,18 @@ void account_load( AccountDB* self, const char* userid, account_loaded_func done
 
 	account_run( db, key, [db, name, acc, found]( Sql* handle ){
 		*found = mmo_auth_fromsql( db, handle, acc.get(), name.c_str() );
+	}, [acc, found, done](){
+		done( *found ? acc.get() : nullptr );
+	} );
+}
+
+void account_load( AccountDB* self, uint32 account_id, account_loaded_func done ){
+	AccountDB_SQL* db = (AccountDB_SQL*)self;
+	std::shared_ptr<struct mmo_account> acc = std::make_shared<struct mmo_account>();
+	std::shared_ptr<bool> found = std::make_shared<bool>( false );
+
+	account_run( db, account_id, [db, account_id, acc, found]( Sql* handle ){
+		*found = mmo_auth_fromsql( db, handle, acc.get(), account_id );
 	}, [acc, found, done](){
 		done( *found ? acc.get() : nullptr );
 	} );
@@ -842,9 +855,10 @@ void mmo_save_global_accreg(AccountDB* self, int32 fd, uint32 account_id, uint32
 	}
 }
 
-void mmo_send_global_accreg(AccountDB* self, int32 fd, uint32 account_id, uint32 char_id) {
-	Sql* sql_handle = ((AccountDB_SQL*)self)->accounts;
-	AccountDB_SQL* db = (AccountDB_SQL*)self;
+/// Creates the packets with the variables of an account
+static void account_accreg_packets( AccountDB_SQL* db, Sql* sql_handle, uint32 account_id, uint32 char_id, std::vector<std::vector<uint8>>& packets ){
+	std::vector<uint8> packet( 60000 + 300 );
+	uint8* buf = packet.data();
 	char* data;
 	int32 plen = 0;
 	size_t len;
@@ -852,14 +866,13 @@ void mmo_send_global_accreg(AccountDB* self, int32 fd, uint32 account_id, uint32
 	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `key`, `index`, `value` FROM `%s` WHERE `account_id`='%" PRIu32 "'", db->global_acc_reg_str_table, account_id) )
 		Sql_ShowDebug(sql_handle);
 
-	WFIFOHEAD(fd, 60000 + 300);
-	WFIFOW(fd, 0) = 0x2726;
+	WBUFW(buf, 0) = 0x2726;
 	// 0x2 = length, set prior to being sent
-	WFIFOL(fd, 4) = account_id;
-	WFIFOL(fd, 8) = char_id;
-	WFIFOB(fd, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
-	WFIFOB(fd, 13) = 1; // is string type
-	WFIFOW(fd, 14) = 0; // count
+	WBUFL(buf, 4) = account_id;
+	WBUFL(buf, 8) = char_id;
+	WBUFB(buf, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
+	WBUFB(buf, 13) = 1; // is string type
+	WBUFW(buf, 14) = 0; // count
 	plen = 16;
 
 	/**
@@ -872,61 +885,59 @@ void mmo_send_global_accreg(AccountDB* self, int32 fd, uint32 account_id, uint32
 		Sql_GetData(sql_handle, 0, &data, nullptr);
 		len = strlen(data)+1;
 
-		WFIFOB(fd, plen) = (unsigned char)len; // won't be higher; the column size is 32
+		WBUFB(buf, plen) = (unsigned char)len; // won't be higher; the column size is 32
 		plen += 1;
 
-		safestrncpy(WFIFOCP(fd,plen), data, len);
+		safestrncpy(WBUFCP(buf, plen), data, len);
 		plen += static_cast<decltype(plen)>( len );
 
 		Sql_GetData(sql_handle, 1, &data, nullptr);
 
-		WFIFOL(fd, plen) = (uint32)atol(data);
+		WBUFL(buf, plen) = (uint32)atol(data);
 		plen += 4;
 
 		Sql_GetData(sql_handle, 2, &data, nullptr);
 		len = strlen(data)+1;
 
-		WFIFOB(fd, plen) = (unsigned char)len; // won't be higher; the column size is 254
+		WBUFB(buf, plen) = (unsigned char)len; // won't be higher; the column size is 254
 		plen += 1;
 
-		safestrncpy(WFIFOCP(fd,plen), data, len);
+		safestrncpy(WBUFCP(buf, plen), data, len);
 		plen += static_cast<decltype(plen)>( len );
 
-		WFIFOW(fd, 14) += 1;
+		WBUFW(buf, 14) += 1;
 
 		if( plen > 60000 ) {
-			WFIFOW(fd, 2) = plen;
-			WFIFOSET(fd, plen);
+			WBUFW(buf, 2) = plen;
+			packets.emplace_back( buf, buf + plen );
 
 			// prepare follow up
-			WFIFOHEAD(fd, 60000 + 300);
-			WFIFOW(fd, 0) = 0x2726;
+			WBUFW(buf, 0) = 0x2726;
 			// 0x2 = length, set prior to being sent
-			WFIFOL(fd, 4) = account_id;
-			WFIFOL(fd, 8) = char_id;
-			WFIFOB(fd, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
-			WFIFOB(fd, 13) = 1; // is string type
-			WFIFOW(fd, 14) = 0; // count
+			WBUFL(buf, 4) = account_id;
+			WBUFL(buf, 8) = char_id;
+			WBUFB(buf, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
+			WBUFB(buf, 13) = 1; // is string type
+			WBUFW(buf, 14) = 0; // count
 			plen = 16;
 		}
 	}
 
-	WFIFOW(fd, 2) = plen;
-	WFIFOSET(fd, plen);
+	WBUFW(buf, 2) = plen;
+	packets.emplace_back( buf, buf + plen );
 
 	Sql_FreeResult(sql_handle);
 
 	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `key`, `index`, `value` FROM `%s` WHERE `account_id`='%" PRIu32 "'", db->global_acc_reg_num_table, account_id) )
 		Sql_ShowDebug(sql_handle);
 
-	WFIFOHEAD(fd, 60000 + 300);
-	WFIFOW(fd, 0) = 0x2726;
+	WBUFW(buf, 0) = 0x2726;
 	// 0x2 = length, set prior to being sent
-	WFIFOL(fd, 4) = account_id;
-	WFIFOL(fd, 8) = char_id;
-	WFIFOB(fd, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
-	WFIFOB(fd, 13) = 0; // is int32 type
-	WFIFOW(fd, 14) = 0; // count
+	WBUFL(buf, 4) = account_id;
+	WBUFL(buf, 8) = char_id;
+	WBUFB(buf, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
+	WBUFB(buf, 13) = 0; // is int32 type
+	WBUFW(buf, 14) = 0; // count
 	plen = 16;
 
 	/**
@@ -939,47 +950,66 @@ void mmo_send_global_accreg(AccountDB* self, int32 fd, uint32 account_id, uint32
 		Sql_GetData(sql_handle, 0, &data, nullptr);
 		len = strlen(data)+1;
 
-		WFIFOB(fd, plen) = (unsigned char)len; // won't be higher; the column size is 32
+		WBUFB(buf, plen) = (unsigned char)len; // won't be higher; the column size is 32
 		plen += 1;
 
-		safestrncpy(WFIFOCP(fd,plen), data, len);
+		safestrncpy(WBUFCP(buf, plen), data, len);
 		plen += static_cast<decltype(plen)>( len );
 
 		Sql_GetData(sql_handle, 1, &data, nullptr);
 
-		WFIFOL(fd, plen) = (uint32)atol(data);
+		WBUFL(buf, plen) = (uint32)atol(data);
 		plen += 4;
 
 		Sql_GetData(sql_handle, 2, &data, nullptr);
 
-		WFIFOQ(fd, plen) = strtoll(data,nullptr,10);
+		WBUFQ(buf, plen) = strtoll(data,nullptr,10);
 		plen += 8;
 
-		WFIFOW(fd, 14) += 1;
+		WBUFW(buf, 14) += 1;
 
 		if( plen > 60000 ) {
-			WFIFOW(fd, 2) = plen;
-			WFIFOSET(fd, plen);
+			WBUFW(buf, 2) = plen;
+			packets.emplace_back( buf, buf + plen );
 
 			// prepare follow up
-			WFIFOHEAD(fd, 60000 + 300);
-			WFIFOW(fd, 0) = 0x2726;
+			WBUFW(buf, 0) = 0x2726;
 			// 0x2 = length, set prior to being sent
-			WFIFOL(fd, 4) = account_id;
-			WFIFOL(fd, 8) = char_id;
-			WFIFOB(fd, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
-			WFIFOB(fd, 13) = 0; // is int32 type
-			WFIFOW(fd, 14) = 0; // count
+			WBUFL(buf, 4) = account_id;
+			WBUFL(buf, 8) = char_id;
+			WBUFB(buf, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
+			WBUFB(buf, 13) = 0; // is int32 type
+			WBUFW(buf, 14) = 0; // count
 
 			plen = 16;
 		}
 	}
 
-	WFIFOB(fd, 12) = 1;
-	WFIFOW(fd, 2) = plen;
-	WFIFOSET(fd, plen);
+	WBUFB(buf, 12) = 1;
+	WBUFW(buf, 2) = plen;
+	packets.emplace_back( buf, buf + plen );
 
 	Sql_FreeResult(sql_handle);
+}
+
+void mmo_send_global_accreg(AccountDB* self, int32 fd, uint32 account_id, uint32 char_id) {
+	AccountDB_SQL* db = (AccountDB_SQL*)self;
+	std::shared_ptr<std::vector<std::vector<uint8>>> packets = std::make_shared<std::vector<std::vector<uint8>>>();
+
+	account_run( db, account_id, [db, account_id, char_id, packets]( Sql* handle ){
+		account_accreg_packets( db, handle, account_id, char_id, *packets );
+	}, [fd, packets](){
+		// The char-server could be gone
+		if( !session_isActive( fd ) || !session[fd]->flag.server ){
+			return;
+		}
+
+		for( const std::vector<uint8>& packet : *packets ){
+			WFIFOHEAD( fd, packet.size() );
+			memcpy( WFIFOP( fd, 0 ), packet.data(), packet.size() );
+			WFIFOSET( fd, packet.size() );
+		}
+	} );
 }
 
 bool account_db_sql_enable_webtoken( AccountDB* self, const uint32 account_id ){

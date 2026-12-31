@@ -157,6 +157,7 @@ using account_loaded_func = std::function<void( const struct mmo_account* acc )>
 /// Loads an account in a thread and calls the function in the main thread afterwards.
 /// Without threads it is called before this function returns.
 void account_load( AccountDB* self, const char* userid, account_loaded_func done );
+void account_load( AccountDB* self, uint32 account_id, account_loaded_func done );
 /// Saves the time, address and number of logins and creates a new web auth token if it is used
 void account_login( AccountDB* self, const struct mmo_account& account, std::function<void( const char* web_auth_token )> done );
 /// Finishes all jobs and calls their functions
