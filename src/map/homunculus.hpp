@@ -96,6 +96,7 @@ struct homun_data : public block_list {
 	int32 masterteleport_timer;
 	map_session_data *master; //pointer back to its master
 	int32 hungry_timer;	//[orn]
+	int32 starving_timer;
 	t_exp exp_next;
 	std::unordered_map<uint16, int32> scd;
 };

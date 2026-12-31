@@ -28,6 +28,7 @@
 using namespace rathena;
 
 static TIMER_FUNC(hom_hungry);
+static TIMER_FUNC(hom_starving);
 
 //For holding the view data of npc classes. [Skotlex]
 static struct view_data hom_viewdb[MAX_HOMUNCULUS_CLASS];
@@ -923,6 +924,44 @@ int32 hom_food(map_session_data *sd, homun_data *hd)
 }
 
 /**
+* Start the timer that reduces the intimacy of a starving homunculus
+* @param hd Homunculus data
+* @param tick When it loses intimacy for the first time
+*/
+static void hom_start_starving(homun_data& hd, t_tick tick) {
+	if (hd.starving_timer == INVALID_TIMER && hd.homunculus.hunger <= battle_config.homunculus_starving_rate)
+		hd.starving_timer = add_timer(tick, hom_starving, hd.master->id, 0);
+}
+
+/**
+* Timer to reduce the intimacy of a starving homunculus
+*/
+static TIMER_FUNC(hom_starving){
+	map_session_data *sd = map_id2sd(id);
+
+	if (sd == nullptr || sd->hd == nullptr || sd->hd->starving_timer != tid)
+		return 0;
+
+	homun_data *hd = sd->hd;
+
+	hd->starving_timer = INVALID_TIMER;
+
+	// It was fed in the meantime
+	if (hd->homunculus.hunger > battle_config.homunculus_starving_rate)
+		return 0;
+
+	clif_emotion( *hd, ET_CRY );
+
+	// The homunculus runs away without intimacy
+	if (!hom_decrease_intimacy(hd, 10))
+		return hom_delete(hd);
+
+	clif_send_homdata( *hd, SP_INTIMATE );
+	hom_start_starving(*hd, tick + battle_config.homunculus_starving_delay);
+	return 0;
+}
+
+/**
 * Timer to reduce hunger level
 */
 static TIMER_FUNC(hom_hungry){
@@ -943,10 +982,8 @@ static TIMER_FUNC(hom_hungry){
 
 	hd->hungry_timer = INVALID_TIMER;
 
-	hd->homunculus.hunger--;
-	if(hd->homunculus.hunger <= 10) {
-		clif_emotion( *hd, ET_FRET );
-	} else if(hd->homunculus.hunger == 25) {
+	hd->homunculus.hunger = max(hd->homunculus.hunger - 1, 1);
+	if(hd->homunculus.hunger == 25) {
 		clif_emotion( *hd, ET_SCRATCH );
 	} else if(hd->homunculus.hunger == 75) {
 		clif_emotion( *hd, ET_OK );
@@ -956,24 +993,15 @@ static TIMER_FUNC(hom_hungry){
 		hom_food( sd, hd );
 	}
 
-	if (hd->homunculus.hunger < 0) {
-		hd->homunculus.hunger = 0;
-		// Delete the homunculus if intimacy <= 100
-		if (!hom_decrease_intimacy(hd, 100))
-			return hom_delete(hd);
-		clif_send_homdata( *hd, SP_INTIMATE );
-	}
-
 	clif_send_homdata( *hd, SP_HUNGRY );
 
-	int32 hunger_delay = (battle_config.homunculus_starving_rate > 0 && hd->homunculus.hunger <= battle_config.homunculus_starving_rate) ? battle_config.homunculus_starving_delay : hd->homunculusDB->hungryDelay; // Every 20 seconds if hunger <= 10
-
-	hd->hungry_timer = add_timer(tick+hunger_delay,hom_hungry,sd->id,0); //simple Fix albator
+	hom_start_starving(*hd, tick);
+	hd->hungry_timer = add_timer(tick+hd->homunculusDB->hungryDelay,hom_hungry,sd->id,0); //simple Fix albator
 	return 0;
 }
 
 /**
-* Remove hungry timer from homunculus
+* Remove hungry and starving timers from homunculus
 * @param hd
 */
 int32 hom_hungry_timer_delete(homun_data *hd)
@@ -982,6 +1010,10 @@ int32 hom_hungry_timer_delete(homun_data *hd)
 	if (hd->hungry_timer != INVALID_TIMER) {
 		delete_timer(hd->hungry_timer,hom_hungry);
 		hd->hungry_timer = INVALID_TIMER;
+	}
+	if (hd->starving_timer != INVALID_TIMER) {
+		delete_timer(hd->starving_timer,hom_starving);
+		hd->starving_timer = INVALID_TIMER;
 	}
 	return 1;
 }
@@ -1088,6 +1120,7 @@ void hom_alloc(map_session_data *sd, struct s_homunculus *hom)
 	status_calc_homunculus(hd, SCO_FIRST);
 
 	hd->hungry_timer = INVALID_TIMER;
+	hd->starving_timer = INVALID_TIMER;
 	hd->masterteleport_timer = INVALID_TIMER;
 }
 
@@ -1097,11 +1130,9 @@ void hom_alloc(map_session_data *sd, struct s_homunculus *hom)
 */
 void hom_init_timers(homun_data * hd)
 {
-	if (hd->hungry_timer == INVALID_TIMER) {
-		int32 hunger_delay = (battle_config.homunculus_starving_rate > 0 && hd->homunculus.hunger <= battle_config.homunculus_starving_rate) ? battle_config.homunculus_starving_delay : hd->homunculusDB->hungryDelay; // Every 20 seconds if hunger <= 10
-
-		hd->hungry_timer = add_timer(gettick()+hunger_delay,hom_hungry,hd->master->id,0);
-	}
+	if (hd->hungry_timer == INVALID_TIMER)
+		hd->hungry_timer = add_timer(gettick()+hd->homunculusDB->hungryDelay,hom_hungry,hd->master->id,0);
+	hom_start_starving(*hd, gettick() + battle_config.homunculus_starving_delay);
 	hd->regen.state.block = 0; //Restore HP/SP block.
 	hd->masterteleport_timer = INVALID_TIMER;
 }
@@ -1255,8 +1286,8 @@ bool hom_create_request(map_session_data *sd, int32 class_)
 	safestrncpy(homun.name, homun_db->name, NAME_LENGTH-1);
 	homun.class_ = class_;
 	homun.level = 1;
-	homun.hunger = 32; //32%
-	homun.intimacy = 2100; //21/1000
+	homun.hunger = 50; //50%
+	homun.intimacy = 2000; //20/1000
 	homun.char_id = sd->status.char_id;
 
 	homun.hp = 10;
@@ -2051,6 +2082,7 @@ void do_init_homunculus(void){
 
 	// Add homunc timer function to timer func list [Toms]
 	add_timer_func_list(hom_hungry, "hom_hungry");
+	add_timer_func_list(hom_starving, "hom_starving");
 
 	//Stock view data for homuncs
 	memset(&hom_viewdb, 0, sizeof(hom_viewdb));
