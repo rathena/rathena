@@ -3,6 +3,7 @@
 
 #include "int_guild.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -624,6 +625,10 @@ std::shared_ptr<struct guild_castle> inter_guildcastle_fromsql( int32 castle_id 
 		}
 	}
 	Sql_FreeResult(sql_handle);
+
+	// The economy and defense of a castle are never below 1
+	gc->economy = std::max( gc->economy, 1 );
+	gc->defense = std::max( gc->defense, 1 );
 
 	castle_db[gc->castle_id] = gc;
 

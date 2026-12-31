@@ -110,11 +110,11 @@ OnAgitBreak:
 	}
 	// Adjust Economy Invest Level for Castle
 	set .@Economy,GetCastleData(strnpcinfo(2),CD_CURRENT_ECONOMY) - 5;
-	if (.@Economy < 0) set .@Economy, 0;
+	if (.@Economy < 1) set .@Economy, 1;
 	SetCastleData strnpcinfo(2), CD_CURRENT_ECONOMY, .@Economy;
 	// Adjust Defense Invest Level for Castle
 	set .@Defence,GetCastleData(strnpcinfo(2),CD_CURRENT_DEFENSE) - 5;
-	if (.@Defence < 0) set .@Defence, 0;
+	if (.@Defence < 1) set .@Defence, 1;
 	SetCastleData strnpcinfo(2), CD_CURRENT_DEFENSE, .@Defence;
 
 	// Set new Castle Occupant
@@ -1138,9 +1138,6 @@ OnClock0001:
 	// If there is no owner, do nothing.
 	if (!.@GID) end;
 
-	// Is there Economy in this castle?
-	set .@Treasure,GetCastleData(strnpcinfo(2),CD_CURRENT_ECONOMY)/5+4;
-
 	// Set information
 	if (strnpcinfo(2) == "aldeg_cas01") { 
 		set .@treasurebox,1324;
@@ -1262,6 +1259,9 @@ OnClock0001:
 	// Reset daily investment limits.
 	setcastledata strnpcinfo(2),CD_INVESTED_ECONOMY,0;
 	setcastledata strnpcinfo(2),CD_INVESTED_DEFENSE,0;
+
+	// The investments of the day already count for the number of boxes.
+	set .@Treasure,GetCastleData(strnpcinfo(2),CD_CURRENT_ECONOMY)/5+4;
 
 	// Spawn boxes in proper order.
 	for (set .@i,0; .@i < .@Treasure ; set .@i,.@i+1) {
