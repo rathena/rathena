@@ -4,19 +4,46 @@
 #ifndef RECVTHREAD_HPP
 #define RECVTHREAD_HPP
 
+#include <string>
+
+#include "cbasetypes.hpp"
+
+/// Size of the receive buffer of a client, a longer packet can not be handled
+#define RECV_MAX_PACKET (2*1024)
+
+/// What the filter has to remember about a connection
+struct RecvFilterState{
+	bool logged_in = false;
+	uint32 key = 0;	// for the next packet ID, if packets are obfuscated
+};
+
+enum e_recv_action : uint8{
+	RECV_WAIT = 0,	// The packet is not complete yet
+	RECV_PASS,		// The main thread gets the packet
+	RECV_DROP,		// The packet is thrown away
+	RECV_CLOSE		// The connection is closed
+};
+
+/// Checks the first packet of the data. It is called by the receive thread, so it can only use its arguments and data that never changes.
+/// @param length: Receives the length of the packet for RECV_PASS and RECV_DROP
+/// @param reason: Receives the reason for RECV_CLOSE
+using recv_filter_func = e_recv_action (*)( const uint8* data, size_t size, RecvFilterState& state, size_t& length, std::string& reason );
+
 #ifdef SOCKET_EPOLL
 
 #include <atomic>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
 
-#include "cbasetypes.hpp"
 #include "threads.hpp"
 
 /**
  * Receives the data of connections in an own thread, so the main thread only copies it.
+ *
+ * With a filter the main thread only gets complete packets that passed it.
  *
  * Each connection has a buffer. When it is full, the thread stops reading from the connection until the main thread took data.
  *
@@ -31,6 +58,8 @@ public:
 	RecvThread& operator=( const RecvThread& ) = delete;
 
 	bool start();
+	/// Has to be set before the first connection is added
+	void set_filter( recv_filter_func filter_ ){ this->filter = filter_; }
 	void stop();
 
 	/// Becomes readable when there is something to take
@@ -44,28 +73,35 @@ public:
 	/// Connections with new data or that were closed by the other side
 	std::vector<int32> ready();
 	/// Copies data to the buffer
-	/// @param closed: Is set if the connection was closed by the other side and all of its data was taken
+	/// @param closed: Is set if the connection was closed and all of its data was taken
+	/// @param reason: Receives the reason if the filter closed it
 	/// @return number of copied bytes
-	size_t take( int32 fd, uint8* buffer, size_t size, bool& closed );
+	size_t take( int32 fd, uint8* buffer, size_t size, bool& closed, std::string& reason );
 	/// Lists the connection again for the next round
 	void retry( int32 fd );
 
 private:
 	struct Connection{
 		std::mutex mutex;
-		std::vector<uint8> data;
+		std::vector<uint8> data;		// waits for the main thread
+		std::deque<size_t> packets;		// lengths of the packets in it, only with a filter
+		std::vector<uint8> incomplete;	// was not checked by the filter yet
+		RecvFilterState filter_state;
+		std::string reason;				// why the filter closed the connection
 		bool active = false;
 		bool paused = false;	// the buffer is full
-		bool closed = false;	// by the other side
+		bool closed = false;	// by the other side or by the filter
 		bool listed = false;	// is in the list of ready connections
 	};
 
 	void run();
 	void receive( int32 fd, std::vector<uint8>& buffer );
+	bool check( Connection& connection );
 	void report( int32 fd );
 	void control( int32 operation, int32 fd, uint32 events );
 
 	const size_t max_waiting;
+	recv_filter_func filter = nullptr;
 	std::unique_ptr<Connection[]> connections;
 	std::thread thread;
 	ThreadMetric metric{ "receive" };

@@ -101,6 +101,10 @@ void RecvThread::remove( int32 fd ){
 	connection.closed = false;
 	// The number can still be in the ready list. If a new connection uses it, take just finds no data.
 	connection.data = {};
+	connection.packets.clear();
+	connection.incomplete = {};
+	connection.filter_state = {};
+	connection.reason.clear();
 }
 
 std::vector<int32> RecvThread::ready(){
@@ -141,7 +145,7 @@ void RecvThread::report( int32 fd ){
 	}
 }
 
-size_t RecvThread::take( int32 fd, uint8* buffer, size_t size, bool& closed ){
+size_t RecvThread::take( int32 fd, uint8* buffer, size_t size, bool& closed, std::string& reason ){
 	Connection& connection = this->connections[fd];
 	std::lock_guard<std::mutex> lock( connection.mutex );
 
@@ -151,7 +155,17 @@ size_t RecvThread::take( int32 fd, uint8* buffer, size_t size, bool& closed ){
 		return 0;
 	}
 
-	size_t len = std::min( size, connection.data.size() );
+	size_t len = 0;
+
+	if( this->filter == nullptr ){
+		len = std::min( size, connection.data.size() );
+	}else{
+		// Only complete packets
+		while( !connection.packets.empty() && len + connection.packets.front() <= size ){
+			len += connection.packets.front();
+			connection.packets.pop_front();
+		}
+	}
 
 	if( len > 0 ){
 		memcpy( buffer, connection.data.data(), len );
@@ -174,6 +188,7 @@ size_t RecvThread::take( int32 fd, uint8* buffer, size_t size, bool& closed ){
 		}
 	}else{
 		closed = connection.closed;
+		reason = connection.reason;
 	}
 
 	return len;
@@ -189,6 +204,39 @@ void RecvThread::retry( int32 fd ){
 	}
 }
 
+/// Moves the packets that passed the filter to the data for the main thread
+/// @return false if the connection has to be closed
+bool RecvThread::check( Connection& connection ){
+	size_t offset = 0;
+	bool open = true;
+
+	while( open && connection.incomplete.size() - offset >= 2 ){
+		const uint8* data = connection.incomplete.data() + offset;
+		size_t length = 0;
+		e_recv_action action = this->filter( data, connection.incomplete.size() - offset, connection.filter_state, length, connection.reason );
+
+		if( action == RECV_WAIT ){
+			break;
+		}
+
+		if( action == RECV_CLOSE ){
+			open = false;
+			break;
+		}
+
+		if( action == RECV_PASS ){
+			connection.data.insert( connection.data.end(), data, data + length );
+			connection.packets.push_back( length );
+		}
+
+		offset += length;
+	}
+
+	connection.incomplete.erase( connection.incomplete.begin(), connection.incomplete.begin() + offset );
+
+	return open;
+}
+
 void RecvThread::receive( int32 fd, std::vector<uint8>& buffer ){
 	Connection& connection = this->connections[fd];
 	std::lock_guard<std::mutex> lock( connection.mutex );
@@ -198,24 +246,33 @@ void RecvThread::receive( int32 fd, std::vector<uint8>& buffer ){
 		return;
 	}
 
-	ssize_t len = recv( fd, buffer.data(), std::min( buffer.size(), this->max_waiting - connection.data.size() ), MSG_DONTWAIT );
+	ssize_t len = recv( fd, buffer.data(), std::min( buffer.size(), this->max_waiting - std::min( this->max_waiting - 1, connection.data.size() ) ), MSG_DONTWAIT );
 
 	if( len < 0 && ( errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR ) ){
 		return;
 	}
 
-	if( len > 0 ){
-		connection.data.insert( connection.data.end(), buffer.begin(), buffer.begin() + len );
+	size_t waiting = connection.data.size();
 
-		if( connection.data.size() >= this->max_waiting ){
-			connection.paused = true;
-			// A closed connection would be reported again and again, even without any event
-			this->control( EPOLL_CTL_DEL, fd, 0 );
-		}
-	}else{
-		// Without this epoll_wait would report it again and again
+	if( len <= 0 ){
 		connection.closed = true;
+	}else if( this->filter == nullptr ){
+		connection.data.insert( connection.data.end(), buffer.begin(), buffer.begin() + len );
+	}else{
+		connection.incomplete.insert( connection.incomplete.end(), buffer.begin(), buffer.begin() + len );
+		connection.closed = !this->check( connection );
+	}
+
+	if( connection.closed ){
+		// Without this epoll_wait would report it again and again
 		this->control( EPOLL_CTL_DEL, fd, 0 );
+	}else if( connection.data.size() >= this->max_waiting ){
+		connection.paused = true;
+		// A closed connection would be reported again and again, even without any event
+		this->control( EPOLL_CTL_DEL, fd, 0 );
+	}else if( connection.data.size() == waiting ){
+		// There is nothing for the main thread yet
+		return;
 	}
 
 	if( !connection.listed ){

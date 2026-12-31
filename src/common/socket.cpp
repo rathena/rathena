@@ -261,7 +261,7 @@ static time_t socket_data_last_tick = 0;
 
 // initial recv buffer size (this will also be the max. size)
 // biggest known packet: S 0153 <len>.w <emblem data>.?B -> 24x24 256 color .bmp (0153 + len.w + 1618/1654/1756 bytes)
-#define RFIFO_SIZE (2*1024)
+#define RFIFO_SIZE RECV_MAX_PACKET
 // Maximum number of bytes that wait in the receive thread per connection
 static constexpr size_t RECV_THREAD_BUFFER = 64 * 1024;
 // initial send buffer size (will be resized as needed)
@@ -421,7 +421,7 @@ static std::unique_ptr<SendThreads> send_threads;
 
 #ifdef SOCKET_EPOLL
 // If the data of the clients is received by a thread
-static bool recv_thread_enabled = false;
+static bool recv_thread_enabled = true;
 static std::unique_ptr<RecvThread> recv_thread;
 
 /// Takes the data that was received by the thread.
@@ -433,7 +433,8 @@ static void recv_thread_take(){
 
 		struct socket_data* sock = session[fd];
 		bool closed;
-		size_t len = recv_thread->take( fd, sock->rdata + sock->rdata_size, RFIFOSPACE( fd ), closed );
+		std::string reason;
+		size_t len = recv_thread->take( fd, sock->rdata + sock->rdata_size, RFIFOSPACE( fd ), closed, reason );
 
 		if( len > 0 ){
 			sock->rdata_size += len;
@@ -446,6 +447,10 @@ static void recv_thread_take(){
 		}
 
 		if( closed && len == 0 ){
+			if( !reason.empty() ){
+				ShowWarning( "Connection #%d (ip: %s) was closed: %s\n", fd, ip2str( sock->client_addr, nullptr ), reason.c_str() );
+			}
+
 			set_eof( fd );
 		}else if( closed ){
 			// The data has to be handled first
@@ -625,6 +630,14 @@ static bool accept_client(int32 listen_fd)
 	session[fd]->client_addr = ntohl(client_address.sin_addr.s_addr);
 
 	return true;
+}
+
+void set_recv_filter( recv_filter_func filter ){
+#if defined(SOCKET_EPOLL) && !defined(MINICORE)
+	if( recv_thread != nullptr ){
+		recv_thread->set_filter( filter );
+	}
+#endif
 }
 
 int32 connect_client(int32 listen_fd)

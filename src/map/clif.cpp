@@ -25659,6 +25659,78 @@ void clif_parse_MoveFromKafraFav( int32 fd, map_session_data* sd ){
 #endif
 }
 
+static std::string clif_packet_name( uint16 cmd ){
+	char name[7];
+
+	safesnprintf( name, sizeof( name ), "0x%04x", cmd );
+
+	return name;
+}
+
+/// Checks the packets of the clients. It is called by the receive thread, so it can not use sessions, players or anything that changes.
+/// packet_db is only changed before the first client connects.
+static e_recv_action clif_recv_filter( const uint8* data, size_t size, RecvFilterState& state, size_t& length, std::string& reason ){
+	uint16 cmd = RBUFW( data, 0 );
+
+#ifdef PACKET_OBFUSCATION
+	if( !state.logged_in ){
+		state.key = clif_cryptKey[0] * clif_cryptKey[1] + clif_cryptKey[2];
+	}
+
+	// The packet itself is not changed, clif_parse decrypts it again
+	cmd = cmd ^ ( ( state.key >> 16 ) & 0x7FFF );
+#endif
+
+	if( cmd > MAX_PACKET_DB || cmd < MIN_PACKET_DB || packet_db[cmd].len == 0 ){
+		if( !state.logged_in ){
+			// clif_parse shows more information about it
+			length = std::min<size_t>( size, RECV_MAX_PACKET );
+			return RECV_PASS;
+		}
+
+		reason = "unsupported packet " + clif_packet_name( cmd );
+		return RECV_CLOSE;
+	}
+
+	int32 packet_len = packet_db[cmd].len;
+
+	if( packet_len == -1 ){ // variable-length packet
+		if( size < 4 ){
+			return RECV_WAIT;
+		}
+
+		packet_len = RBUFW( data, 2 );
+	}
+
+	if( packet_len < 2 || packet_len > RECV_MAX_PACKET || ( packet_db[cmd].len == -1 && packet_len < 4 ) ){
+		reason = "packet " + clif_packet_name( cmd ) + " has the invalid length " + std::to_string( packet_len );
+		return RECV_CLOSE;
+	}
+
+	if( size < static_cast<size_t>( packet_len ) ){
+		// The rest was not received yet
+		return RECV_WAIT;
+	}
+
+	length = packet_len;
+
+	if( !state.logged_in ){
+		if( packet_db[cmd].func != clif_parse_WantToConnection ){
+			// Nothing else is handled before the login
+			return RECV_DROP;
+		}
+
+		state.logged_in = true;
+	}
+
+#ifdef PACKET_OBFUSCATION
+	// Key for the next packet
+	state.key = state.key * clif_cryptKey[1] + clif_cryptKey[2];
+#endif
+
+	return RECV_PASS;
+}
+
 /*==========================================
  * Main client packet processing function
  *------------------------------------------*/
@@ -25874,6 +25946,7 @@ void do_init_clif(void) {
 	packetdb_readdb();
 
 	set_defaultparse(clif_parse);
+	set_recv_filter( clif_recv_filter );
 	if( make_listen_bind(bind_ip,map_port) == -1 ) {
 		ShowFatalError("Failed to bind to port '" CL_WHITE "%d" CL_RESET "'\n",map_port);
 		exit(EXIT_FAILURE);

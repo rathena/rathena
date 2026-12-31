@@ -18,6 +18,7 @@
 #endif
 
 #include "cbasetypes.hpp"
+#include "recvthread.hpp"
 #include "malloc.hpp"
 #include "timer.hpp" // t_tick
 
@@ -168,6 +169,8 @@ extern void flush_fifos(void);
 extern void set_nonblocking(int32 fd, unsigned long yes);
 
 void set_defaultparse(ParseFunc defaultparse);
+/// Sets the function that checks the packets of the clients in the receive thread. It is not used without this thread.
+void set_recv_filter( recv_filter_func filter );
 
 
 /// Server operation request
