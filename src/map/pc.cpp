@@ -6823,7 +6823,7 @@ bool pc_steal_item(map_session_data *sd,block_list *bl, uint16 skill_lv)
 
 	md = (TBL_MOB *)bl;
 
-	if(md->state.steal_flag == UCHAR_MAX || ( md->sc.opt1 && md->sc.opt1 != OPT1_BURNING ) ) //already stolen from / status change check
+	if( md->state.steal_flag == UCHAR_MAX || md->sc.opt1 == OPT1_STONE || md->sc.opt1 == OPT1_FREEZE ) // already stolen from / petrified or frozen
 		return false;
 
 	status_data* sd_status = status_get_status_data(*sd);
