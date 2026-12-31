@@ -1129,9 +1129,9 @@ int32 char_mmo_chars_fromsql( char_session_data& sd, CHARACTER_INFO chars[], uin
 }
 
 //=====================================================================================================
-int32 char_mmo_char_fromsql(uint32 char_id, struct mmo_charstatus* p, bool load_everything) {
+bool char_mmo_char_load( Sql* handle, uint32 char_id, struct mmo_charstatus* p, bool load_everything, char& db_sex ){
 	int32 i;
-	SqlStmt stmt{ *sql_handle };
+	SqlStmt stmt{ *handle };
 	struct s_point_str tmp_point;
 	struct s_skill tmp_skill;
 	uint16 skill_count = 0;
@@ -1241,21 +1241,21 @@ int32 char_mmo_char_fromsql(uint32 char_id, struct mmo_charstatus* p, bool load_
 	)
 	{
 		SqlStmt_ShowDebug(stmt);
-		return 0;
+		return false;
 	}
 	if( SQL_ERROR == stmt.NextRow() )
 	{
 		ShowError("Requested non-existant character id: %d!\n", char_id);
-		return 0;
+		return false;
 	}
-	p->sex = char_mmo_gender(nullptr, p, sex[0]);
+	db_sex = sex[0];
 
 	StringBuf_Init(&msg_buf);
 	StringBuf_AppendStr(&msg_buf, " status");
 
 	if (!load_everything) // For quick selection of data when displaying the char menu
 	{
-		return 1;
+		return true;
 	}
 
 	//read memo data
@@ -1334,22 +1334,42 @@ int32 char_mmo_char_fromsql(uint32 char_id, struct mmo_charstatus* p, bool load_
 #endif
 
 	/* Mercenary Owner DataBase */
-	mercenary_owner_fromsql(char_id, p);
+	mercenary_owner_fromsql(handle, char_id, p);
 	StringBuf_AppendStr(&msg_buf, " mercenary");
 
 
 	if (charserv_config.save_log)
 		ShowInfo("Loaded char (%d - %s): %s\n", char_id, p->name, StringBuf_Value(&msg_buf)); //ok. all data load successfully!
 
-	std::shared_ptr<struct mmo_charstatus> cp = util::umap_find( char_get_chardb(), char_id );
+	return true;
+}
+
+void char_mmo_char_loaded( struct mmo_charstatus* p, bool load_everything, char db_sex ){
+	p->sex = char_mmo_gender(nullptr, p, db_sex);
+
+	if( !load_everything ){
+		return;
+	}
+
+	std::shared_ptr<struct mmo_charstatus> cp = util::umap_find( char_get_chardb(), p->char_id );
 
 	if( cp == nullptr ){
 		cp = std::make_shared<struct mmo_charstatus>();
-		cp->char_id = char_id;
+		cp->char_id = p->char_id;
 		char_get_chardb()[cp->char_id] = cp;
 	}
 
 	memcpy( cp.get(), p, sizeof( struct mmo_charstatus ) );
+}
+
+int32 char_mmo_char_fromsql(uint32 char_id, struct mmo_charstatus* p, bool load_everything) {
+	char db_sex;
+
+	if( !char_mmo_char_load( sql_handle, char_id, p, load_everything, db_sex ) ){
+		return 0;
+	}
+
+	char_mmo_char_loaded( p, load_everything, db_sex );
 
 	return 1;
 }

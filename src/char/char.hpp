@@ -276,6 +276,7 @@ struct char_session_data {
 	time_t unban_time[MAX_CHARS];
 	int32 charblock_timer;
 	uint8 flag; // &1 - Retrieving guild bound items
+	uint32 loading; // number of the request that is running in a thread or 0. No packets are handled until it is finished.
 };
 
 std::unordered_map<uint32, std::shared_ptr<struct mmo_charstatus>>& char_get_chardb();
@@ -314,6 +315,11 @@ void char_save_final();
 /// @param done: Runs in the main thread afterwards.
 void char_save_run( std::function<bool( Sql* handle )> save, std::function<void( bool success )> done );
 int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p);
+/// Loads a character. It does not use anything else of the main thread, so it can run in a thread.
+/// @param db_sex: Receives the gender that is in the database
+bool char_mmo_char_load( Sql* handle, uint32 char_id, struct mmo_charstatus* p, bool load_everything, char& db_sex );
+/// Has to be called in the main thread after a character was loaded
+void char_mmo_char_loaded( struct mmo_charstatus* p, bool load_everything, char db_sex );
 int32 char_mmo_char_fromsql(uint32 char_id, struct mmo_charstatus* p, bool load_everything);
 int32 char_mmo_chars_fromsql( char_session_data& sd, CHARACTER_INFO chars[], uint8* count = nullptr );
 enum e_char_del_response char_delete(struct char_session_data* sd, uint32 char_id);

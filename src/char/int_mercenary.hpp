@@ -12,7 +12,7 @@ void inter_mercenary_sql_final(void);
 int32 inter_mercenary_parse_frommap(int32 fd);
 
 // Mercenary Owner Database
-bool mercenary_owner_fromsql(uint32 char_id, struct mmo_charstatus *status);
+bool mercenary_owner_fromsql(Sql* handle, uint32 char_id, struct mmo_charstatus *status);
 bool mercenary_owner_tosql(Sql* handle, uint32 char_id, const struct mmo_charstatus *status);
 bool mercenary_owner_delete(uint32 char_id);
 

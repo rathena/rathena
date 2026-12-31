@@ -15,30 +15,30 @@
 #include "char.hpp"
 #include "inter.hpp"
 
-bool mercenary_owner_fromsql(uint32 char_id, struct mmo_charstatus *status)
+bool mercenary_owner_fromsql(Sql* handle, uint32 char_id, struct mmo_charstatus *status)
 {
 	char* data;
 
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `merc_id`, `arch_calls`, `arch_faith`, `spear_calls`, `spear_faith`, `sword_calls`, `sword_faith` FROM `%s` WHERE `char_id` = '%d'", schema_config.mercenary_owner_db, char_id) )
+	if( SQL_ERROR == Sql_Query(handle, "SELECT `merc_id`, `arch_calls`, `arch_faith`, `spear_calls`, `spear_faith`, `sword_calls`, `sword_faith` FROM `%s` WHERE `char_id` = '%d'", schema_config.mercenary_owner_db, char_id) )
 	{
-		Sql_ShowDebug(sql_handle);
+		Sql_ShowDebug(handle);
 		return false;
 	}
 
-	if( SQL_SUCCESS != Sql_NextRow(sql_handle) )
+	if( SQL_SUCCESS != Sql_NextRow(handle) )
 	{
-		Sql_FreeResult(sql_handle);
+		Sql_FreeResult(handle);
 		return false;
 	}
 
-	Sql_GetData(sql_handle,  0, &data, nullptr); status->mer_id = atoi(data);
-	Sql_GetData(sql_handle,  1, &data, nullptr); status->arch_calls = atoi(data);
-	Sql_GetData(sql_handle,  2, &data, nullptr); status->arch_faith = atoi(data);
-	Sql_GetData(sql_handle,  3, &data, nullptr); status->spear_calls = atoi(data);
-	Sql_GetData(sql_handle,  4, &data, nullptr); status->spear_faith = atoi(data);
-	Sql_GetData(sql_handle,  5, &data, nullptr); status->sword_calls = atoi(data);
-	Sql_GetData(sql_handle,  6, &data, nullptr); status->sword_faith = atoi(data);
-	Sql_FreeResult(sql_handle);
+	Sql_GetData(handle,  0, &data, nullptr); status->mer_id = atoi(data);
+	Sql_GetData(handle,  1, &data, nullptr); status->arch_calls = atoi(data);
+	Sql_GetData(handle,  2, &data, nullptr); status->arch_faith = atoi(data);
+	Sql_GetData(handle,  3, &data, nullptr); status->spear_calls = atoi(data);
+	Sql_GetData(handle,  4, &data, nullptr); status->spear_faith = atoi(data);
+	Sql_GetData(handle,  5, &data, nullptr); status->sword_calls = atoi(data);
+	Sql_GetData(handle,  6, &data, nullptr); status->sword_faith = atoi(data);
+	Sql_FreeResult(handle);
 
 	return true;
 }

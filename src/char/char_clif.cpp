@@ -5,6 +5,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -920,79 +921,133 @@ void chclif_send_map_data( int32 fd, std::shared_ptr<struct mmo_charstatus> cd, 
 	socket_send( fd, p );
 }
 
-bool chclif_parse_select_accessible_map( int32 fd, struct char_session_data& sd ){
-#if PACKETVER >= 20100714
-	const PACKET_CH_SELECT_ACCESSIBLE_MAPNAME* p = reinterpret_cast<PACKET_CH_SELECT_ACCESSIBLE_MAPNAME*>( RFIFOP( fd, 0 ) );
+/// Marks the session, so that its next packets wait until the data was loaded
+/// @return number of the request
+static uint32 chclif_loading_start( char_session_data& sd ){
+	static uint32 last = 0;
 
-	char* data;
+	if( ++last == 0 ){
+		last = 1;
+	}
+
+	sd.loading = last;
+
+	return last;
+}
+
+/// Returns the session that waits for the data or nullptr if the client is gone
+static char_session_data* chclif_loading_session( int32 fd, uint32 number ){
+	if( !session_isActive( fd ) ){
+		return nullptr;
+	}
+
+	char_session_data* sd = static_cast<char_session_data*>( session[fd]->session_data );
+
+	// The number of the connection could be used by somebody else now
+	return sd != nullptr && sd->loading == number ? sd : nullptr;
+}
+
+using charselect_func = std::function<void( int32 fd, char_session_data& sd, std::shared_ptr<struct mmo_charstatus> cd )>;
+
+/// Loads the character that was selected
+/// @param done: Is called when the character is allowed to enter the game
+static void chclif_load_selected( int32 fd, char_session_data& session_data, uint8 slot, charselect_func done ){
+	uint32 number = chclif_loading_start( session_data );
+	uint32 account_id = session_data.account_id;
+	std::shared_ptr<uint32> char_id = std::make_shared<uint32>( 0 );
 
 	// Check if the character exists and is not scheduled for deletion
-	if( SQL_SUCCESS != Sql_Query( sql_handle, "SELECT `char_id` FROM `%s` WHERE `account_id`='%d' AND `char_num`='%d' AND `delete_date` = 0", schema_config.char_db, sd.account_id, p->slot )
-		|| SQL_SUCCESS != Sql_NextRow( sql_handle )
-		|| SQL_SUCCESS != Sql_GetData( sql_handle, 0, &data, nullptr ) ){
-		// Not found?? May be forged packet.
-		Sql_ShowDebug( sql_handle );
-		Sql_FreeResult( sql_handle );
-		chclif_reject( fd, 0 ); // rejected from server
-		return 1;
-	}
+	char_save_run( [account_id, slot, char_id]( Sql* handle ){
+		char* data;
+		bool found = false;
 
-	uint32 char_id = atoi( data );
-	Sql_FreeResult( sql_handle );
+		if( SQL_SUCCESS != Sql_Query( handle, "SELECT `char_id` FROM `%s` WHERE `account_id`='%d' AND `char_num`='%d' AND `delete_date` = 0", schema_config.char_db, account_id, slot ) ){
+			Sql_ShowDebug( handle );
+		}else if( SQL_SUCCESS == Sql_NextRow( handle ) && SQL_SUCCESS == Sql_GetData( handle, 0, &data, nullptr ) ){
+			*char_id = strtoul( data, nullptr, 10 );
+			found = true;
+		}
 
-	// Prevent select a char while retrieving guild bound items
-	if( sd.flag&1 ){
-		chclif_reject( fd, 0 ); // rejected from server
-		return 1;
-	}
+		Sql_FreeResult( handle );
 
-	/* client doesn't let it get to this point if you're banned, so its a forged packet */
-	if( sd.found_char[p->slot] == char_id && sd.unban_time[p->slot] > time( nullptr ) ) {
-		chclif_reject( fd, 0 ); // rejected from server
-		return 1;
-	}
+		return found;
+	}, [fd, number, slot, char_id, done]( bool found ){
+		char_session_data* sd = chclif_loading_session( fd, number );
 
-	/* set char as online prior to loading its data so 3rd party applications will realise the sql data is not reliable */
-	char_set_char_online( -2, char_id, sd.account_id );
+		if( sd == nullptr ){
+			return;
+		}
 
-	struct mmo_charstatus char_dat;
+		if( !found // Not found?? May be forged packet.
+			|| sd->flag&1 // Prevent select a char while retrieving guild bound items
+			// client doesn't let it get to this point if you're banned, so its a forged packet
+			|| ( sd->found_char[slot] == *char_id && sd->unban_time[slot] > time( nullptr ) ) ){
+			sd->loading = 0;
+			chclif_reject( fd, 0 ); // rejected from server
+			return;
+		}
 
-	if( !char_mmo_char_fromsql( char_id, &char_dat, true ) ) {
-		/* failed? set it back offline */
-		char_set_char_offline( char_id, sd.account_id );
-		/* failed to load something. REJECT! */
-		chclif_reject( fd, 0 ); // rejected from server
-		return 1;
-	}
+		/* set char as online prior to loading its data so 3rd party applications will realise the sql data is not reliable */
+		char_set_char_online( -2, *char_id, sd->account_id );
 
-	// Have to switch over to the DB instance otherwise data won't propagate [Kevin]
-	std::shared_ptr<struct mmo_charstatus> cd = util::umap_find( char_get_chardb(), char_id );
+		std::shared_ptr<struct mmo_charstatus> char_dat = std::make_shared<struct mmo_charstatus>();
+		std::shared_ptr<char> db_sex = std::make_shared<char>( 'M' );
 
-	if( charserv_config.log_char ){
-		char esc_name[NAME_LENGTH*2+1];
+		char_save_run( [char_id, char_dat, db_sex]( Sql* handle ){
+			return char_mmo_char_load( handle, *char_id, char_dat.get(), true, *db_sex );
+		}, [fd, number, slot, char_id, char_dat, db_sex, done]( bool success ){
+			char_session_data* sd = chclif_loading_session( fd, number );
 
-		Sql_EscapeStringLen( sql_handle, esc_name, char_dat.name, strnlen( char_dat.name, NAME_LENGTH ) );
+			if( sd == nullptr ){
+				return;
+			}
 
-		inter_log_query( "INSERT INTO `%s`(`time`, `account_id`,`char_num`,`name`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%d', '%d', '%s')", schema_config.charlog_db, static_cast<int64>( time( nullptr ) ), sd.account_id, p->slot, esc_name );
-	}
+			sd->loading = 0;
 
-	ShowInfo( "Selected char: (Account %d: %d - %s)\n", sd.account_id, p->slot, char_dat.name );
+			if( !success ){
+				/* failed? set it back offline */
+				char_set_char_offline( *char_id, sd->account_id );
+				/* failed to load something. REJECT! */
+				chclif_reject( fd, 0 ); // rejected from server
+				return;
+			}
 
+			char_mmo_char_loaded( char_dat.get(), true, *db_sex );
+
+			if( charserv_config.log_char ){
+				char esc_name[NAME_LENGTH*2+1];
+
+				Sql_EscapeStringLen( sql_handle, esc_name, char_dat->name, strnlen( char_dat->name, NAME_LENGTH ) );
+				inter_log_query( "INSERT INTO `%s`(`time`, `account_id`,`char_num`,`name`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%d', '%d', '%s')",
+					schema_config.charlog_db, static_cast<int64>( time( nullptr ) ), sd->account_id, slot, esc_name );
+			}
+
+			ShowInfo( "Selected char: (Account %d: %d - %s)\n", sd->account_id, slot, char_dat->name );
+
+			// Have to switch over to the DB instance otherwise data won't propagate [Kevin]
+			done( fd, *sd, util::umap_find( char_get_chardb(), *char_id ) );
+		} );
+	} );
+}
+
+#if PACKETVER >= 20100714
+/// Sends a character to the map that was selected by the client
+static void chclif_select_accessible_map( int32 fd, char_session_data& sd, std::shared_ptr<struct mmo_charstatus> cd, int32 mapnumber ){
 	// Check if there is really no mapserver for the last point where the player was
 	int32 mapserver = char_search_mapserver( cd->last_point.map, -1, -1 );
 
 	// It was not an unavailable map
 	if( mapserver >= 0 ){
 		chclif_reject( fd, 0 ); // rejected from server
-		return 1;
+		return;
 	}
 
-	if( static_cast<size_t>( p->mapnumber ) >= accessible_maps.size() ){
+	if( static_cast<size_t>( mapnumber ) >= accessible_maps.size() ){
 		chclif_reject( fd, 0 ); // rejected from server
-		return 1;
+		return;
 	}
 
-	s_point_str& accessible_map = accessible_maps[p->mapnumber];
+	s_point_str& accessible_map = accessible_maps[mapnumber];
 
 	safestrncpy( cd->last_point.map, accessible_map.map, sizeof( cd->last_point.map ) );
 	cd->last_point.x = accessible_map.x;
@@ -1003,7 +1058,7 @@ bool chclif_parse_select_accessible_map( int32 fd, struct char_session_data& sd 
 	// No mapserver found for our accessible map
 	if( mapserver < 0 ){
 		chclif_reject( fd, 0 ); // rejected from server
-		return 1;
+		return;
 	}
 
 	int32 map_fd;
@@ -1015,7 +1070,7 @@ bool chclif_parse_select_accessible_map( int32 fd, struct char_session_data& sd 
 		map_server[mapserver] = {};
 		map_server[mapserver].fd = -1;
 		chclif_send_auth_result( fd, 1 ); // Send server closed.
-		return 1;
+		return;
 	}
 
 	chclif_send_map_data( fd, cd, mapserver );
@@ -1033,6 +1088,18 @@ bool chclif_parse_select_accessible_map( int32 fd, struct char_session_data& sd 
 	node->ip = session[fd]->client_addr;
 
 	char_get_authdb()[node->account_id] = node;
+}
+#endif
+
+bool chclif_parse_select_accessible_map( int32 fd, struct char_session_data& sd ){
+#if PACKETVER >= 20100714
+	const PACKET_CH_SELECT_ACCESSIBLE_MAPNAME* p = reinterpret_cast<PACKET_CH_SELECT_ACCESSIBLE_MAPNAME*>( RFIFOP( fd, 0 ) );
+
+	int32 mapnumber = p->mapnumber;
+
+	chclif_load_selected( fd, sd, p->slot, [mapnumber]( int32 fd, char_session_data& sd, std::shared_ptr<struct mmo_charstatus> cd ){
+		chclif_select_accessible_map( fd, sd, cd, mapnumber );
+	} );
 
 	return true;
 #else
@@ -1069,70 +1136,8 @@ void chclif_accessible_maps( int32 fd ){
 #endif
 }
 
-bool chclif_parse_charselect( int32 fd, struct char_session_data& sd ){
-	const PACKET_CH_SELECT_CHAR* p = reinterpret_cast<PACKET_CH_SELECT_CHAR*>( RFIFOP( fd, 0 ) );
-
-	int32 server_id;
-
-	ARR_FIND( 0, ARRAYLENGTH(map_server), server_id, session_isValid(map_server[server_id].fd) && !map_server[server_id].maps.empty() );
-	// Map-server not available, tell the client to wait (client wont close, char select will respawn)
-	if (server_id == ARRAYLENGTH(map_server)) {
-		chclif_accessible_maps( fd );
-		return 1;
-	}
-
-	// Check if the character exists and is not scheduled for deletion
-	int slot = p->slot;
-	char* data;
-
-	if ( SQL_SUCCESS != Sql_Query(sql_handle, "SELECT `char_id` FROM `%s` WHERE `account_id`='%d' AND `char_num`='%d' AND `delete_date` = 0", schema_config.char_db, sd.account_id, slot)
-		|| SQL_SUCCESS != Sql_NextRow(sql_handle)
-		|| SQL_SUCCESS != Sql_GetData(sql_handle, 0, &data, NULL) )
-	{	//Not found?? May be forged packet.
-		Sql_ShowDebug(sql_handle);
-		Sql_FreeResult(sql_handle);
-		chclif_reject(fd, 0); // rejected from server
-		return 1;
-	}
-
-	uint32 char_id = atoi(data);
-	Sql_FreeResult(sql_handle);
-
-	// Prevent select a char while retrieving guild bound items
-	if (sd.flag&1) {
-		chclif_reject(fd, 0); // rejected from server
-		return 1;
-	}
-
-	/* client doesn't let it get to this point if you're banned, so its a forged packet */
-	if( sd.found_char[slot] == char_id && sd.unban_time[slot] > time(nullptr) ) {
-		chclif_reject(fd, 0); // rejected from server
-		return 1;
-	}
-
-	/* set char as online prior to loading its data so 3rd party applications will realise the sql data is not reliable */
-	char_set_char_online(-2,char_id,sd.account_id);
-
-	struct mmo_charstatus char_dat;
-	if( !char_mmo_char_fromsql(char_id, &char_dat, true) ) { /* failed? set it back offline */
-		char_set_char_offline(char_id, sd.account_id);
-		/* failed to load something. REJECT! */
-		chclif_reject(fd, 0); // rejected from server
-		return 1;
-	}
-
-	//Have to switch over to the DB instance otherwise data won't propagate [Kevin]
-	std::shared_ptr<struct mmo_charstatus> cd = util::umap_find( char_get_chardb(), char_id );
-
-	if (charserv_config.log_char) {
-		char esc_name[NAME_LENGTH*2+1];
-
-		Sql_EscapeStringLen(sql_handle, esc_name, char_dat.name, strnlen(char_dat.name, NAME_LENGTH));
-		inter_log_query( "INSERT INTO `%s`(`time`, `account_id`,`char_num`,`name`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%d', '%d', '%s')",
-			schema_config.charlog_db, static_cast<int64>( time( nullptr ) ), sd.account_id, slot, esc_name );
-	}
-	ShowInfo("Selected char: (Account %d: %d - %s)\n", sd.account_id, slot, char_dat.name);
-
+/// Sends the selected character to its map-server
+static void chclif_charselect( int32 fd, char_session_data& sd, std::shared_ptr<struct mmo_charstatus> cd ){
 	// searching map server
 	int i = char_search_mapserver( cd->last_point.map, -1, -1 );
 
@@ -1142,7 +1147,7 @@ bool chclif_parse_charselect( int32 fd, struct char_session_data& sd ){
 		// Let the user select a map
 		chclif_accessible_maps( fd );
 
-		return 0;
+		return;
 #else
 		// Try to select a map for the user
 		uint16 j;
@@ -1151,7 +1156,7 @@ bool chclif_parse_charselect( int32 fd, struct char_session_data& sd ){
 		if (j == ARRAYLENGTH(map_server)) {
 			ShowInfo("Connection Closed. No map servers available.\n");
 			chclif_send_auth_result(fd,1); // 01 = Server closed
-			return 1;
+			return;
 		}
 
 		for( struct s_point_str& accessible_map : accessible_maps ){
@@ -1168,7 +1173,7 @@ bool chclif_parse_charselect( int32 fd, struct char_session_data& sd ){
 		if( i < 0 ){
 			ShowInfo( "Connection Closed. No map server available that has a major city, and unable to find map-server for '%s'.\n", cd->last_point.map );
 			chclif_send_auth_result(fd,1); // 01 = Server closed
-			return 1;
+			return;
 		}
 #endif
 	}
@@ -1180,7 +1185,7 @@ bool chclif_parse_charselect( int32 fd, struct char_session_data& sd ){
 		map_server[i] = {};
 		map_server[i].fd = -1;
 		chclif_send_auth_result(fd,1);  //Send server closed.
-		return 1;
+		return;
 	}
 
 	chclif_send_map_data( fd, cd, i );
@@ -1198,6 +1203,21 @@ bool chclif_parse_charselect( int32 fd, struct char_session_data& sd ){
 	node->ip = session[fd]->client_addr;
 
 	char_get_authdb()[node->account_id] = node;
+}
+
+bool chclif_parse_charselect( int32 fd, struct char_session_data& sd ){
+	const PACKET_CH_SELECT_CHAR* p = reinterpret_cast<PACKET_CH_SELECT_CHAR*>( RFIFOP( fd, 0 ) );
+
+	int32 server_id;
+
+	ARR_FIND( 0, ARRAYLENGTH(map_server), server_id, session_isValid(map_server[server_id].fd) && !map_server[server_id].maps.empty() );
+	// Map-server not available, tell the client to wait (client wont close, char select will respawn)
+	if (server_id == ARRAYLENGTH(map_server)) {
+		chclif_accessible_maps( fd );
+		return 1;
+	}
+
+	chclif_load_selected( fd, sd, p->slot, chclif_charselect );
 
 	return 1;
 }
@@ -1643,7 +1663,8 @@ int32 chclif_parse(int32 fd) {
 		return 0;
 	}
 
-	while( RFIFOREST(fd) >= 2 ) {
+	// The next packet has to wait until the data of the last one was loaded
+	while( ( sd == nullptr || sd->loading == 0 ) && RFIFOREST(fd) >= 2 ) {
 		int32 next = 1;
 		uint16 cmd;
 
