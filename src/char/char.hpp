@@ -368,7 +368,8 @@ int32 char_child( Sql* handle, int32 parent_id, int32 child_id );
 int32 char_family( Sql* handle, int32 cid1, int32 cid2, int32 cid3 );
 
 //extern bool char_gm_read;
-int32 char_loadName(uint32 char_id, char* name);
+/// Reads the name of a character. Runs in a thread
+bool char_load_name( Sql* handle, uint32 char_id, char* name );
 /// Checks the characters of a name
 int32 char_check_char_name( char* name );
 /// Checks if there is a character with this name. Can run in a thread.

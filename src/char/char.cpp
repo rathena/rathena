@@ -2486,28 +2486,30 @@ void char_read_fame_list( std::function<void()> done )
 }
 
 //Loads a character's name and stores it in the buffer given (must be NAME_LENGTH in size)
-//Returns 1 on found, 0 on not found (buffer is filled with Unknown char name)
-int32 char_loadName(uint32 char_id, char* name){
+//The buffer is filled with Unknown char name if it was not found. Returns false if the query failed
+bool char_load_name( Sql* handle, uint32 char_id, char* name ){
 	char* data;
-	size_t len;
 
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `name` FROM `%s` WHERE `char_id`='%d'", schema_config.char_db, char_id) )
-		Sql_ShowDebug(sql_handle);
-	else if( SQL_SUCCESS == Sql_NextRow(sql_handle) )
-	{
-		Sql_GetData(sql_handle, 0, &data, &len);
-		safestrncpy(name, data, NAME_LENGTH);
-		return 1;
-	}
 #if PACKETVER < 20180221
-	else
-	{
-		safestrncpy(name, charserv_config.char_config.unknown_char_name, NAME_LENGTH);
-	}
+	safestrncpy(name, charserv_config.char_config.unknown_char_name, NAME_LENGTH);
 #else
 	name[0] = '\0';
 #endif
-	return 0;
+
+	if( SQL_ERROR == Sql_Query(handle, "SELECT `name` FROM `%s` WHERE `char_id`='%d'", schema_config.char_db, char_id) ){
+		Sql_ShowDebug(handle);
+		return false;
+	}
+
+	if( SQL_SUCCESS == Sql_NextRow(handle) )
+	{
+		Sql_GetData(handle, 0, &data, nullptr);
+		safestrncpy(name, data, NAME_LENGTH);
+	}
+
+	Sql_FreeResult(handle);
+
+	return true;
 }
 
 // Searches for the mapserver that has a given map (and optionally ip/port, if not -1).

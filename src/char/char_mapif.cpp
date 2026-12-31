@@ -3,9 +3,11 @@
 
 #include "char_mapif.hpp"
 
+#include <array>
 #include <cstdlib>
 #include <cstring> //memcpy
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <common/malloc.hpp>
@@ -751,12 +753,17 @@ int32 chmapif_parse_askrmfriend(int32 fd){
 		uint32 char_id, friend_id;
 		char_id = RFIFOL(fd,2);
 		friend_id = RFIFOL(fd,6);
-		if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `char_id`='%d' AND `friend_id`='%d' LIMIT 1",
-			schema_config.friend_db, char_id, friend_id) ) {
-			Sql_ShowDebug(sql_handle);
-			return 1;
-		}
 		RFIFOSKIP(fd,10);
+
+		char_save_run_char( char_id, [char_id, friend_id]( Sql* handle ){
+			if( SQL_ERROR == Sql_Query(handle, "DELETE FROM `%s` WHERE `char_id`='%d' AND `friend_id`='%d' LIMIT 1",
+				schema_config.friend_db, char_id, friend_id) ) {
+				Sql_ShowDebug(handle);
+				return false;
+			}
+
+			return true;
+		} );
 	}
 	return 1;
 }
@@ -771,13 +778,18 @@ int32 chmapif_parse_reqcharname(int32 fd){
 	if (RFIFOREST(fd) < 6)
 		return 0;
 
-	WFIFOHEAD(fd,30);
-	WFIFOW(fd,0) = 0x2b09;
-	WFIFOL(fd,2) = RFIFOL(fd,2);
-	char_loadName((int32)RFIFOL(fd,2), WFIFOCP(fd,6));
-	WFIFOSET(fd,30);
+	uint32 char_id = RFIFOL(fd,2);
 
 	RFIFOSKIP(fd,6);
+
+	chmapif_load( fd, 0, [char_id]( Sql* handle, std::vector<uint8>& answer ){
+		answer.resize( 6 + NAME_LENGTH );
+		WBUFW( answer.data(), 0 ) = 0x2b09;
+		WBUFL( answer.data(), 2 ) = char_id;
+
+		return char_load_name( handle, char_id, WBUFCP( answer.data(), 6 ) );
+	} );
+
 	return 1;
 }
 
@@ -800,6 +812,118 @@ int32 chmapif_parse_reqnewemail(int32 fd){
 	return 1;
 }
 
+/// A character that was searched by its name
+struct s_char_name{
+	uint32 account_id;
+	uint32 char_id;
+	bool found;
+};
+
+/// Searches a character by its name. Runs in a thread
+static bool chmapif_search_name( Sql* handle, const std::string& name, s_char_name& result ){
+	char esc_name[NAME_LENGTH*2+1];
+	char* data;
+
+	result = {};
+
+	Sql_EscapeStringLen( handle, esc_name, name.c_str(), name.length() );
+
+	if( SQL_ERROR == Sql_Query( handle, "SELECT `account_id`, `char_id` FROM `%s` WHERE `name` = '%s'", schema_config.char_db, esc_name ) ){
+		Sql_ShowDebug( handle );
+		return false;
+	}
+
+	if( SQL_SUCCESS == Sql_NextRow( handle ) ){
+		Sql_GetData( handle, 0, &data, nullptr ); result.account_id = atoi( data );
+		Sql_GetData( handle, 1, &data, nullptr ); result.char_id = atoi( data );
+		result.found = true;
+	}
+
+	Sql_FreeResult( handle );
+
+	return true;
+}
+
+/**
+ * Forward a change of status to the login-serv after the target was searched
+ * @param fd: map-server that sent the request
+ * @param aid: account_id of who asked (-1 if server itself made this request)
+ * @param name: name of the target character
+ * @param target: the target character
+ * @param operation: type of operation @see enum chrif_req_op
+ */
+static void chmapif_changestatus( int32 fd, int32 aid, const std::string& name, const s_char_name& target, int32 operation, int32 timediff, int32 val1, int32 sex ){
+	int32 result = 0; // 0-login-server request done, 1-player not found, 2-gm level too low, 3-login-server offline, 4-current group level > VIP group level
+	bool answer = true;
+	uint32 t_aid = target.account_id;
+
+	if( !target.found ){
+		result = 1; // 1-player not found
+	}else if( !chlogif_isconnected() ){
+		result = 3; // 3-login-server offline
+	//FIXME: need to move this check to login server [ultramage]
+	//	if( acc != -1 && isGM(acc) < isGM(account_id) )
+	//		result = 2; // 2-gm level too low
+	}else{
+		//! NOTE: See src/char/chrif.hpp::enum chrif_req_op for the number
+		switch( operation ) {
+			case CHRIF_OP_LOGIN_BLOCK: // block
+				WFIFOHEAD(login_fd,10);
+				WFIFOW(login_fd,0) = 0x2724;
+				WFIFOL(login_fd,2) = t_aid;
+				WFIFOL(login_fd,6) = 5; // new account status
+				WFIFOSET(login_fd,10);
+				break;
+			case CHRIF_OP_LOGIN_BAN: // ban
+				WFIFOHEAD(login_fd,10);
+				WFIFOW(login_fd, 0) = 0x2725;
+				WFIFOL(login_fd, 2) = t_aid;
+				WFIFOL(login_fd, 6) = timediff;
+				WFIFOSET(login_fd,10);
+				break;
+			case CHRIF_OP_LOGIN_UNBLOCK: // unblock
+				WFIFOHEAD(login_fd,10);
+				WFIFOW(login_fd,0) = 0x2724;
+				WFIFOL(login_fd,2) = t_aid;
+				WFIFOL(login_fd,6) = 0; // new account status
+				WFIFOSET(login_fd,10);
+				break;
+			case CHRIF_OP_LOGIN_UNBAN: // unban
+				WFIFOHEAD(login_fd,6);
+				WFIFOW(login_fd,0) = 0x272a;
+				WFIFOL(login_fd,2) = t_aid;
+				WFIFOSET(login_fd,6);
+				break;
+			case CHRIF_OP_LOGIN_CHANGESEX: // changesex
+				answer = false;
+				WFIFOHEAD(login_fd,6);
+				WFIFOW(login_fd,0) = 0x2727;
+				WFIFOL(login_fd,2) = t_aid;
+				WFIFOSET(login_fd,6);
+				break;
+			case CHRIF_OP_LOGIN_VIP: // vip
+				answer = (val1&4); // vip_req val1=type, &1 login send return, &2 update timestamp, &4 map send answer
+				chlogif_reqvipdata(t_aid, val1, timediff, fd);
+				break;
+			case CHRIF_OP_CHANGECHARSEX: // changecharsex
+				answer = false;
+				chlogif_parse_ackchangecharsex(t_aid, target.char_id, sex);
+				break;
+		} //end switch operation
+	}
+
+	// send answer if a player asks, not if the server asks
+	if( aid != -1 && answer && chmapif_is_connected( fd ) ) { // Don't send answer for changesex/changecharsex
+		WFIFOHEAD(fd,34);
+		WFIFOW(fd, 0) = 0x2b0f;
+		WFIFOL(fd, 2) = aid;
+		safestrncpy(WFIFOCP(fd,6), name.c_str(), NAME_LENGTH);
+		WFIFOW(fd,30) = operation;
+		WFIFOW(fd,32) = result;
+		WFIFOSET(fd,34);
+	}
+}
+
 /**
  * Forward a change of status for account to login-serv
  * @param fd: which fd to parse from
@@ -809,11 +933,8 @@ int32 chmapif_parse_fwlog_changestatus(int32 fd){
 	if (RFIFOREST(fd) < 44)
 		return 0;
 	else {
-		int32 result = 0; // 0-login-server request done, 1-player not found, 2-gm level too low, 3-login-server offline, 4-current group level > VIP group level
-		char esc_name[NAME_LENGTH*2+1];
-		char answer = true;
 		int32 aid = RFIFOL(fd,2); // account_id of who ask (-1 if server itself made this request)
-		const char* name = RFIFOCP(fd,6); // name of the target character
+		std::string name( RFIFOCP(fd,6), strnlen( RFIFOCP(fd,6), NAME_LENGTH ) ); // name of the target character
 		int32 operation = RFIFOW(fd,30); // type of operation @see enum chrif_req_op
 		int32 timediff = 0;
 		int32 val1 = 0, sex = SEX_MALE;
@@ -825,88 +946,13 @@ int32 chmapif_parse_fwlog_changestatus(int32 fd){
 			sex = RFIFOB(fd, 32);
 		RFIFOSKIP(fd,44);
 
-		Sql_EscapeStringLen(sql_handle, esc_name, name, strnlen(name, NAME_LENGTH));
-		if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `account_id`, `char_id` FROM `%s` WHERE `name` = '%s'", schema_config.char_db, esc_name) )
-			Sql_ShowDebug(sql_handle);
-		else if( Sql_NumRows(sql_handle) == 0 ) {
-			result = 1; // 1-player not found
-		}
-		else if( SQL_SUCCESS != Sql_NextRow(sql_handle) ) {
-			Sql_ShowDebug(sql_handle);
-			result = 1;
-		} else {
-			int32 t_aid; // target account id
-			int32 t_cid; // target char id
-			char* data;
+		std::shared_ptr<s_char_name> target = std::make_shared<s_char_name>();
 
-			Sql_GetData(sql_handle, 0, &data, nullptr); t_aid = atoi(data);
-			Sql_GetData(sql_handle, 1, &data, nullptr); t_cid = atoi(data);
-			Sql_FreeResult(sql_handle);
-
-			if(!chlogif_isconnected())
-				result = 3; // 3-login-server offline
-			//FIXME: need to move this check to login server [ultramage]
-			//	if( acc != -1 && isGM(acc) < isGM(account_id) )
-			//		result = 2; // 2-gm level too low
-			else {
-				//! NOTE: See src/char/chrif.hpp::enum chrif_req_op for the number
-				switch( operation ) {
-					case CHRIF_OP_LOGIN_BLOCK: // block
-						WFIFOHEAD(login_fd,10);
-						WFIFOW(login_fd,0) = 0x2724;
-						WFIFOL(login_fd,2) = t_aid;
-						WFIFOL(login_fd,6) = 5; // new account status
-						WFIFOSET(login_fd,10);
-						break;
-					case CHRIF_OP_LOGIN_BAN: // ban
-						WFIFOHEAD(login_fd,10);
-						WFIFOW(login_fd, 0) = 0x2725;
-						WFIFOL(login_fd, 2) = t_aid;
-						WFIFOL(login_fd, 6) = timediff;
-						WFIFOSET(login_fd,10);
-						break;
-					case CHRIF_OP_LOGIN_UNBLOCK: // unblock
-						WFIFOHEAD(login_fd,10);
-						WFIFOW(login_fd,0) = 0x2724;
-						WFIFOL(login_fd,2) = t_aid;
-						WFIFOL(login_fd,6) = 0; // new account status
-						WFIFOSET(login_fd,10);
-						break;
-					case CHRIF_OP_LOGIN_UNBAN: // unban
-						WFIFOHEAD(login_fd,6);
-						WFIFOW(login_fd,0) = 0x272a;
-						WFIFOL(login_fd,2) = t_aid;
-						WFIFOSET(login_fd,6);
-						break;
-					case CHRIF_OP_LOGIN_CHANGESEX: // changesex
-						answer = false;
-						WFIFOHEAD(login_fd,6);
-						WFIFOW(login_fd,0) = 0x2727;
-						WFIFOL(login_fd,2) = t_aid;
-						WFIFOSET(login_fd,6);
-						break;
-					case CHRIF_OP_LOGIN_VIP: // vip
-						answer = (val1&4); // vip_req val1=type, &1 login send return, &2 update timestamp, &4 map send answer
-						chlogif_reqvipdata(t_aid, val1, timediff, fd);
-						break;
-					case CHRIF_OP_CHANGECHARSEX: // changecharsex
-						answer = false;
-						chlogif_parse_ackchangecharsex(t_aid, t_cid, sex);
-						break;
-				} //end switch operation
-			} //login is connected
-		}
-
-		// send answer if a player asks, not if the server asks
-		if( aid != -1 && answer) { // Don't send answer for changesex/changecharsex
-			WFIFOHEAD(fd,34);
-			WFIFOW(fd, 0) = 0x2b0f;
-			WFIFOL(fd, 2) = aid;
-			safestrncpy(WFIFOCP(fd,6), name, NAME_LENGTH);
-			WFIFOW(fd,30) = operation;
-			WFIFOW(fd,32) = result;
-			WFIFOSET(fd,34);
-		}
+		char_save_run( 0, [name, target]( Sql* handle ){
+			return chmapif_search_name( handle, name, *target );
+		}, [fd, aid, name, target, operation, timediff, val1, sex]( bool success ){
+			chmapif_changestatus( fd, aid, name, *target, operation, timediff, val1, sex );
+		} );
 	}
 	return 1;
 }
@@ -1224,7 +1270,24 @@ int32 chmapif_parse_updfamelist(int32 fd){
                             ARR_MOVE(size - 1, fame_pos, list, struct fame_list);
                             list[fame_pos].id = cid;
                             list[fame_pos].fame = fame;
-                            char_loadName(cid, list[fame_pos].name);
+                            memset( list[fame_pos].name, 0, sizeof( list[fame_pos].name ) );
+
+                            // The list is sent when the name is known
+                            std::shared_ptr<std::array<char, NAME_LENGTH>> name = std::make_shared<std::array<char, NAME_LENGTH>>();
+
+                            char_save_run( 0, [cid, name]( Sql* handle ){
+                                    return char_load_name( handle, cid, name->data() );
+                            }, [cid, name, list, size]( bool success ){
+                                    int32 pos;
+
+                                    ARR_FIND(0, size, pos, list[pos].id == cid);
+
+                                    if( success && pos < size ){
+                                            safestrncpy( list[pos].name, name->data(), NAME_LENGTH );
+                                    }
+
+                                    chmapif_send_fame_list(-1);
+                            } );
                     }
                     else
                     {// already in the list
@@ -1232,8 +1295,8 @@ int32 chmapif_parse_updfamelist(int32 fd){
                                     --fame_pos;// move to the end of the list
                             ARR_MOVE(player_pos, fame_pos, list, struct fame_list);
                             list[fame_pos].fame = fame;
+                            chmapif_send_fame_list(-1);
                     }
-                    chmapif_send_fame_list(-1);
             }
 
             RFIFOSKIP(fd,11);
@@ -1258,69 +1321,77 @@ int32 chmapif_vipack(int32 mapfd, uint32 aid, uint32 vip_time, uint32 groupid, u
 	return 0;
 }
 
+/// Bans a character for some more or less time. Runs in a thread
+/// unban_time is 0 if nothing was changed or the character is not banned anymore
+static bool chmapif_charban( Sql* handle, const std::string& name, int32 timediff, s_char_name& target, time_t& unban_time ){
+	time_t now = time(nullptr);
+	char* data;
+
+	unban_time = 0;
+
+	if( !chmapif_search_name( handle, name, target ) ){
+		return false;
+	}
+
+	if( !target.found ){
+		return true; // player not found
+	}
+
+	if( SQL_ERROR == Sql_Query( handle, "SELECT `unban_time` FROM `%s` WHERE `char_id` = '%u'", schema_config.char_db, target.char_id ) ){
+		Sql_ShowDebug( handle );
+		return false;
+	}
+
+	if( SQL_SUCCESS == Sql_NextRow( handle ) ){
+		Sql_GetData( handle, 0, &data, nullptr ); unban_time = atol( data );
+	}
+
+	Sql_FreeResult( handle );
+
+	if(timediff<0 && unban_time==0)
+		return true; //attemp to reduce time of a non banned account ?!?
+	else if(unban_time<now) unban_time=now; //new entry
+	unban_time += timediff; //alterate the time
+	if( unban_time < now ) unban_time=0; //we have totally reduce the time
+
+	if( SQL_ERROR == Sql_Query( handle, "UPDATE `%s` SET `unban_time` = '%s' WHERE `char_id` = '%u' LIMIT 1", schema_config.char_db, std::to_string( unban_time ).c_str(), target.char_id ) ){
+		Sql_ShowDebug( handle );
+		return false;
+	}
+
+	return true;
+}
+
 int32 chmapif_parse_reqcharban(int32 fd){
 	if (RFIFOREST(fd) < 10+NAME_LENGTH)
 		return 0;
 	else {
 		//int32 aid = RFIFOL(fd,2); aid of player who as requested the ban
 		int32 timediff = RFIFOL(fd,6);
-		const char* name = RFIFOCP(fd,10); // name of the target character
-		char esc_name[NAME_LENGTH*2+1];
+		std::string name( RFIFOCP(fd,10), strnlen( RFIFOCP(fd,10), NAME_LENGTH ) ); // name of the target character
 		RFIFOSKIP(fd,10+NAME_LENGTH);
 
-		Sql_EscapeStringLen(sql_handle, esc_name, name, strnlen(name, NAME_LENGTH));
-		if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `account_id`,`char_id`,`unban_time` FROM `%s` WHERE `name` = '%s'", schema_config.char_db, esc_name) )
-			Sql_ShowDebug(sql_handle);
-		else if( Sql_NumRows(sql_handle) == 0 ){
-			return 1; // 1-player not found
-		}
-		else if( SQL_SUCCESS != Sql_NextRow(sql_handle) ){
-			Sql_ShowDebug(sql_handle);
-			Sql_FreeResult(sql_handle);
-			return 1;
-		} else {
-			int32 t_cid=0,t_aid=0;
-			char* data;
-			time_t unban_time;
-			time_t now = time(nullptr);
-			SqlStmt stmt{ *sql_handle };
+		std::shared_ptr<s_char_name> target = std::make_shared<s_char_name>();
+		std::shared_ptr<time_t> unban_time = std::make_shared<time_t>( 0 );
 
-			Sql_GetData(sql_handle, 0, &data, nullptr); t_aid = atoi(data);
-			Sql_GetData(sql_handle, 1, &data, nullptr); t_cid = atoi(data);
-			Sql_GetData(sql_handle, 2, &data, nullptr); unban_time = atol(data);
-			Sql_FreeResult(sql_handle);
-
-			if(timediff<0 && unban_time==0) 
-				return 1; //attemp to reduce time of a non banned account ?!?
-			else if(unban_time<now) unban_time=now; //new entry
-			unban_time += timediff; //alterate the time
-			if( unban_time < now ) unban_time=0; //we have totally reduce the time
-
-			if( SQL_SUCCESS != stmt.Prepare(
-					  "UPDATE `%s` SET `unban_time` = ? WHERE `char_id` = ? LIMIT 1",
-					  schema_config.char_db)
-				|| SQL_SUCCESS != stmt.BindParam(0, SQLDT_LONG,   (void*)&unban_time,   sizeof(unban_time))
-				|| SQL_SUCCESS != stmt.BindParam(1, SQLDT_INT32,    (void*)&t_cid,     sizeof(t_cid))
-				|| SQL_SUCCESS != stmt.Execute()
-
-				)
-			{
-				SqlStmt_ShowDebug(stmt);
-				return 1;
-			}
-
+		// The account is not known, so it keeps the order with every account
+		char_save_run_after_all( 0, [name, timediff, target, unban_time]( Sql* handle ){
+			return char_save_transaction( handle, [&](){
+				return chmapif_charban( handle, name, timediff, *target, *unban_time );
+			} );
+		}, [target, unban_time]( bool success ){
 			// condition applies; send to all map-servers to disconnect the player
-			if( unban_time > now ) {
-					unsigned char buf[11];
-					WBUFW(buf,0) = 0x2b14;
-					WBUFL(buf,2) = t_cid;
-					WBUFB(buf,6) = 2;
-					WBUFL(buf,7) = (uint32)unban_time;
-					chmapif_sendall(buf, 11);
-					// disconnect player if online on char-server
-					char_disconnect_player(t_aid);
+			if( success && *unban_time > time(nullptr) ) {
+				unsigned char buf[11];
+				WBUFW(buf,0) = 0x2b14;
+				WBUFL(buf,2) = target->char_id;
+				WBUFB(buf,6) = 2;
+				WBUFL(buf,7) = (uint32)*unban_time;
+				chmapif_sendall(buf, 11);
+				// disconnect player if online on char-server
+				char_disconnect_player(target->account_id);
 			}
-		}
+		} );
 	}
 	return 1;
 }
@@ -1329,15 +1400,22 @@ int32 chmapif_parse_reqcharunban(int32 fd){
 	if (RFIFOREST(fd) < 6+NAME_LENGTH)
 		return 0;
 	else {
-		const char* name = RFIFOCP(fd,6);
-		char esc_name[NAME_LENGTH*2+1];
+		std::string name( RFIFOCP(fd,6), strnlen( RFIFOCP(fd,6), NAME_LENGTH ) );
 		RFIFOSKIP(fd,6+NAME_LENGTH);
 
-		Sql_EscapeStringLen(sql_handle, esc_name, name, strnlen(name, NAME_LENGTH));
-		if( SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `unban_time` = '0' WHERE `name` = '%s' LIMIT 1", schema_config.char_db, esc_name) ) {
-			Sql_ShowDebug(sql_handle);
-			return 1;
-		}
+		// The account is not known, so it keeps the order with every account
+		char_save_run_after_all( 0, [name]( Sql* handle ){
+			char esc_name[NAME_LENGTH*2+1];
+
+			Sql_EscapeStringLen(handle, esc_name, name.c_str(), name.length());
+
+			if( SQL_ERROR == Sql_Query(handle, "UPDATE `%s` SET `unban_time` = '0' WHERE `name` = '%s' LIMIT 1", schema_config.char_db, esc_name) ) {
+				Sql_ShowDebug(handle);
+				return false;
+			}
+
+			return true;
+		} );
 	}
 	return 1;
 }
