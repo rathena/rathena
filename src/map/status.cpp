@@ -15553,7 +15553,7 @@ static int32 status_natural_heal(block_list* bl, va_list args)
 		// Interval to next recovery tick
 		rate = (int32)(battle_config.natural_healhp_interval / (regen->rate.hp/100. * multi));
 		// Players recover at most once per second
-		if (sd)
+		if (sd != nullptr)
 			rate = std::max( rate, (int32)(std::min( 1000, battle_config.natural_healhp_interval ) / (regen->rate.hp / (double)regen->limited_rate.hp)) );
 		// Half recovery while moving only applies to players with certain traits
 		if (sd && ud && ud->walktimer != INVALID_TIMER)
@@ -15596,7 +15596,7 @@ static int32 status_natural_heal(block_list* bl, va_list args)
 			rate *= 2; // Tick is doubled in Fury state
 #endif
 		// Players recover at most once per second
-		if (sd)
+		if (sd != nullptr)
 			rate = std::max( rate, (int32)(std::min( 1000, battle_config.natural_healsp_interval ) / (regen->rate.sp / (double)regen->limited_rate.sp)) );
 
 		// Our timer system isn't 100% accurate so make sure we use the closest interval
