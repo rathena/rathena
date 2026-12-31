@@ -244,6 +244,7 @@ typedef struct s_column_length s_column_length;
 // 2) INSERT INTO table(col1,col2) VALUES(?,?)
 class SqlStmt{
 private:
+	Sql& sql;
 	StringBuf buf;
 	MYSQL_STMT* stmt;
 	MYSQL_BIND* params;
@@ -257,7 +258,7 @@ private:
 	void ShowDebugTruncatedColumn( size_t i );
 
 public:
-	explicit SqlStmt( Sql& sql ) noexcept(false);
+	explicit SqlStmt( Sql& sql_ ) noexcept(false);
 	~SqlStmt();
 
 	/// Prepares the statement.
@@ -340,6 +341,9 @@ public:
 // TODO: we have to keep this until C++20 and std::source_location is available [Lemongrass]
 #define SqlStmt_ShowDebug(self) (self).ShowDebug_( __FILE__, __LINE__ )
 #endif
+
+/// Sets a function that is called with each query of the handle before it is sent to the database.
+void Sql_SetGuard( Sql* self, void (*guard)( const char* query ) );
 
 /// Number of threads for the queries that do not have to be finished before the server continues, 0 = no threads
 extern int32 sql_threads;

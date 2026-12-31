@@ -107,6 +107,18 @@ void SqlThreads::query( uint32 key, std::string query ){
 	} );
 }
 
+bool SqlThreads::busy(){
+	for( std::unique_ptr<Worker>& worker : this->workers ){
+		std::lock_guard<std::mutex> lock( worker->mutex );
+
+		if( worker->jobs_finished < worker->jobs_added ){
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void SqlThreads::wait_worker( Worker& worker ){
 	std::unique_lock<std::mutex> lock( worker.mutex );
 	uint64 target = worker.jobs_added;

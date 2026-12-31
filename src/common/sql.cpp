@@ -33,6 +33,7 @@ struct Sql
 	MYSQL_ROW row;
 	unsigned long* lengths;
 	int32 keepalive;
+	void (*guard)( const char* query );
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -272,6 +273,11 @@ int32 Sql_QueryV(Sql* self, const char* query, va_list args)
 	Sql_FreeResult(self);
 	StringBuf_Clear(&self->buf);
 	StringBuf_Vprintf(&self->buf, query, args);
+
+	if( self->guard != nullptr ){
+		self->guard( StringBuf_Value( &self->buf ) );
+	}
+
 	if( mysql_real_query(&self->handle, StringBuf_Value(&self->buf), (unsigned long)StringBuf_Length(&self->buf)) )
 	{
 		ShowSQL("DB error - %s\n", mysql_error(&self->handle));
@@ -299,6 +305,11 @@ int32 Sql_QueryStr(Sql* self, const char* query)
 	Sql_FreeResult(self);
 	StringBuf_Clear(&self->buf);
 	StringBuf_AppendStr(&self->buf, query);
+
+	if( self->guard != nullptr ){
+		self->guard( StringBuf_Value( &self->buf ) );
+	}
+
 	if( mysql_real_query(&self->handle, StringBuf_Value(&self->buf), (unsigned long)StringBuf_Length(&self->buf)) )
 	{
 		ShowSQL("DB error - %s\n", mysql_error(&self->handle));
@@ -629,7 +640,7 @@ void SqlStmt::ShowDebugTruncatedColumn( size_t i ){
 
 
 /// Allocates and initializes a new SqlStmt handle.
-SqlStmt::SqlStmt( Sql& sql ){
+SqlStmt::SqlStmt( Sql& sql_ ) : sql( sql_ ){
 	this->stmt = mysql_stmt_init( &sql.handle );
 
 	if( this->stmt == nullptr ){
@@ -669,6 +680,10 @@ int32 SqlStmt::PrepareV(const char* query, va_list args){
 	StringBuf_Clear( &this->buf );
 	StringBuf_Vprintf( &this->buf, query, args );
 
+	if( this->sql.guard != nullptr ){
+		this->sql.guard( StringBuf_Value( &this->buf ) );
+	}
+
 	if( mysql_stmt_prepare( this->stmt, StringBuf_Value( &this->buf ), (unsigned long)StringBuf_Length( &this->buf ) ) ){
 		ShowSQL( "DB error - %s\n", mysql_stmt_error( this->stmt ) );
 		ra_mysql_error_handler( mysql_stmt_errno( this->stmt ) );
@@ -687,6 +702,10 @@ int32 SqlStmt::PrepareStr(const char* query){
 	this->FreeResult();
 	StringBuf_Clear( &this->buf );
 	StringBuf_AppendStr( &this->buf, query );
+
+	if( this->sql.guard != nullptr ){
+		this->sql.guard( StringBuf_Value( &this->buf ) );
+	}
 
 	if( mysql_stmt_prepare( this->stmt, StringBuf_Value( &this->buf ), (unsigned long)StringBuf_Length( &this->buf ) ) ){
 		ShowSQL( "DB error - %s\n", mysql_stmt_error( this->stmt ) );
@@ -1024,6 +1043,10 @@ void Sql_inter_server_read(const char* cfgName, bool first) {
 	fclose(fp);
 
 	return;
+}
+
+void Sql_SetGuard( Sql* self, void (*guard)( const char* query ) ){
+	self->guard = guard;
 }
 
 void Sql_ThreadEnd(){

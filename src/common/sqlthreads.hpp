@@ -55,6 +55,8 @@ public:
 	/// Finishes all jobs, calls their done functions and stops the threads
 	void stop();
 	bool running() const{ return !this->workers.empty(); }
+	/// Returns whether there are jobs that are not finished yet
+	bool busy();
 
 	/// Adds a job
 	void run( uint32 key, job_func job, done_func done = nullptr );
