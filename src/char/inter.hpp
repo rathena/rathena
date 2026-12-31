@@ -4,9 +4,11 @@
 #ifndef INTER_HPP
 #define INTER_HPP
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include <common/cbasetypes.hpp>
 #include <common/database.hpp>
@@ -25,6 +27,24 @@ public:
 };
 
 extern InterServerDatabase interServerDb;
+
+/// Requests of parties or guilds that have to wait while a thread is working for the same party or guild.
+/// They are handled in the order in which they arrived.
+class InterWaitingList{
+private:
+	std::unordered_map<int32, std::vector<std::function<void()>>> requests;
+
+public:
+	/// Returns whether a thread is working for this id
+	bool is_busy( int32 id ) const;
+	/// Requests with this id have to wait from now on
+	void start( int32 id );
+	/// Adds a request that has to wait
+	void add( int32 id, std::function<void()> request );
+	/// The thread is finished, so the requests are handled until one of them needs a thread again
+	/// @param first: Is called before the requests
+	void finish( int32 id, std::function<void()> first = nullptr );
+};
 
 int32 inter_init_sql(const char *file);
 void inter_final(void);

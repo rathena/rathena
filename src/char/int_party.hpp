@@ -18,12 +18,10 @@ enum e_PartySaveWhatFlag {
 
 //struct party;
 
-int32 inter_party_parse_frommap(int32 fd);
+int32 inter_party_parse_frommap( int32 fd, int32 len );
 int32 inter_party_sql_init(void);
 void inter_party_sql_final(void);
-int32 inter_party_leave(int32 party_id,uint32 account_id, uint32 char_id, char *name);
-int32 inter_party_charname_changed(int32 party_id, uint32 char_id, char *name);
-int32 inter_party_CharOnline(uint32 char_id, int32 party_id);
-int32 inter_party_CharOffline(uint32 char_id, int32 party_id);
+void inter_party_leave( int32 party_id, uint32 account_id, uint32 char_id, const char* name );
+void inter_party_charname_changed( int32 party_id, uint32 char_id, const char* name );
 
 #endif /* INT_PARTY_HPP */

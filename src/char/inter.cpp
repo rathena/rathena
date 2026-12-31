@@ -8,6 +8,7 @@
 #include <cstring>
 #include <memory>
 #include <unordered_map>
+#include <iterator>
 #include <vector>
 
 #include <sys/stat.h> // for stat/lstat/fstat - [Dekamaster/Ultimate GM Tool]
@@ -1385,6 +1386,44 @@ int32 inter_check_length(int32 fd, int32 length)
 	return length;
 }
 
+bool InterWaitingList::is_busy( int32 id ) const{
+	return this->requests.find( id ) != this->requests.end();
+}
+
+void InterWaitingList::start( int32 id ){
+	this->requests[id];
+}
+
+void InterWaitingList::add( int32 id, std::function<void()> request ){
+	this->requests[id].push_back( std::move( request ) );
+}
+
+void InterWaitingList::finish( int32 id, std::function<void()> first ){
+	std::vector<std::function<void()>> list;
+	auto it = this->requests.find( id );
+
+	if( it != this->requests.end() ){
+		list = std::move( it->second );
+		this->requests.erase( it );
+	}
+
+	if( first != nullptr ){
+		list.insert( list.begin(), std::move( first ) );
+	}
+
+	for( size_t i = 0; i < list.size(); i++ ){
+		it = this->requests.find( id );
+
+		// One of the requests needs a thread again, the others have to stay in front of requests that arrive later
+		if( it != this->requests.end() ){
+			it->second.insert( it->second.begin(), std::make_move_iterator( list.begin() + i ), std::make_move_iterator( list.end() ) );
+			return;
+		}
+
+		list[i]();
+	}
+}
+
 int32 inter_parse_frommap(int32 fd)
 {
 	int32 cmd;
@@ -1410,7 +1449,7 @@ int32 inter_parse_frommap(int32 fd)
 	/* 0x3008 unused */
 	case 0x3009: mapif_parse_broadcast_item(fd); break;
 	default:
-		if(  inter_party_parse_frommap(fd)
+		if(  inter_party_parse_frommap( fd, len )
 		  || inter_guild_parse_frommap(fd)
 		  || inter_storage_parse_frommap(fd)
 		  || inter_pet_parse_frommap(fd)

@@ -146,7 +146,7 @@ static std::vector<const char*> char_save_tables(){
 		schema_config.skill_db, schema_config.memo_db, schema_config.friend_db, schema_config.hotkey_db, schema_config.mercenary_owner_db,
 		schema_config.mercenary_db, schema_config.skillcooldown_mercenary_db, schema_config.homunculus_db, schema_config.skill_homunculus_db,
 		schema_config.skillcooldown_homunculus_db, schema_config.elemental_db, schema_config.pet_db, schema_config.char_reg_num_table,
-		schema_config.char_reg_str_table, schema_config.acc_reg_num_table, schema_config.acc_reg_str_table, schema_config.mail_db, schema_config.mail_attachment_db, schema_config.auction_db, schema_config.scdata_db, schema_config.skillcooldown_db, schema_config.bonus_script_db, schema_config.quest_db,
+		schema_config.char_reg_str_table, schema_config.acc_reg_num_table, schema_config.acc_reg_str_table, schema_config.mail_db, schema_config.mail_attachment_db, schema_config.auction_db, schema_config.party_db, schema_config.scdata_db, schema_config.skillcooldown_db, schema_config.bonus_script_db, schema_config.quest_db,
 		schema_config.achievement_table };
 
 	for( const auto& storage : interServerDb ){
@@ -2296,53 +2296,53 @@ int32 char_married(int32 pl1, int32 pl2)
 	return 0;
 }
 
-int32 char_child(int32 parent_id, int32 child_id)
+int32 char_child( Sql* handle, int32 parent_id, int32 child_id )
 {
 	if( parent_id == 0 || child_id == 0) //Failsafe, avoild querys and fix EXP bug dividing with lower level chars
 		return 0;
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `child` FROM `%s` WHERE `char_id` = '%d'", schema_config.char_db, parent_id) )
-		Sql_ShowDebug(sql_handle);
-	else if( SQL_SUCCESS == Sql_NextRow(sql_handle) )
+	if( SQL_ERROR == Sql_Query(handle, "SELECT `child` FROM `%s` WHERE `char_id` = '%d'", schema_config.char_db, parent_id) )
+		Sql_ShowDebug(handle);
+	else if( SQL_SUCCESS == Sql_NextRow(handle) )
 	{
 		char* data;
 
-		Sql_GetData(sql_handle, 0, &data, nullptr);
+		Sql_GetData(handle, 0, &data, nullptr);
 		if( child_id == atoi(data) )
 		{
-			Sql_FreeResult(sql_handle);
+			Sql_FreeResult(handle);
 			return 1;
 		}
 	}
-	Sql_FreeResult(sql_handle);
+	Sql_FreeResult(handle);
 	return 0;
 }
 
-int32 char_family(int32 cid1, int32 cid2, int32 cid3)
+int32 char_family( Sql* handle, int32 cid1, int32 cid2, int32 cid3 )
 {
 	if ( cid1 == 0 || cid2 == 0 || cid3 == 0 ) //Failsafe, and avoid querys where there is no sense to keep executing if any of the inputs are 0
 		return 0;
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `char_id`,`partner_id`,`child` FROM `%s` WHERE `char_id` IN ('%d','%d','%d')", schema_config.char_db, cid1, cid2, cid3) )
-		Sql_ShowDebug(sql_handle);
-	else while( SQL_SUCCESS == Sql_NextRow(sql_handle) )
+	if( SQL_ERROR == Sql_Query(handle, "SELECT `char_id`,`partner_id`,`child` FROM `%s` WHERE `char_id` IN ('%d','%d','%d')", schema_config.char_db, cid1, cid2, cid3) )
+		Sql_ShowDebug(handle);
+	else while( SQL_SUCCESS == Sql_NextRow(handle) )
 	{
 		int32 charid;
 		int32 partnerid;
 		int32 childid;
 		char* data;
 
-		Sql_GetData(sql_handle, 0, &data, nullptr); charid = atoi(data);
-		Sql_GetData(sql_handle, 1, &data, nullptr); partnerid = atoi(data);
-		Sql_GetData(sql_handle, 2, &data, nullptr); childid = atoi(data);
+		Sql_GetData(handle, 0, &data, nullptr); charid = atoi(data);
+		Sql_GetData(handle, 1, &data, nullptr); partnerid = atoi(data);
+		Sql_GetData(handle, 2, &data, nullptr); childid = atoi(data);
 
 		if( (cid1 == charid    && ((cid2 == partnerid && cid3 == childid  ) || (cid2 == childid   && cid3 == partnerid))) ||
 			(cid1 == partnerid && ((cid2 == charid    && cid3 == childid  ) || (cid2 == childid   && cid3 == charid   ))) ||
 			(cid1 == childid   && ((cid2 == charid    && cid3 == partnerid) || (cid2 == partnerid && cid3 == charid   ))) )
 		{
-			Sql_FreeResult(sql_handle);
+			Sql_FreeResult(handle);
 			return childid;
 		}
 	}
-	Sql_FreeResult(sql_handle);
+	Sql_FreeResult(handle);
 	return 0;
 }
 

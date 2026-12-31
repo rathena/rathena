@@ -360,8 +360,10 @@ int32 char_memitemdata_to_sql(Sql* handle, const struct item items[], int32 max,
 bool char_memitemdata_from_sql(Sql* handle, struct s_storage* p, int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id);
 
 int32 char_married(int32 pl1,int32 pl2);
-int32 char_child(int32 parent_id, int32 child_id);
-int32 char_family(int32 pl1,int32 pl2,int32 pl3);
+/// Runs in a thread
+int32 char_child( Sql* handle, int32 parent_id, int32 child_id );
+/// Runs in a thread
+int32 char_family( Sql* handle, int32 cid1, int32 cid2, int32 cid3 );
 
 //extern bool char_gm_read;
 int32 char_loadName(uint32 char_id, char* name);
