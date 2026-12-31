@@ -102,6 +102,9 @@
 void malloc_memory_check(void);
 bool malloc_verify_ptr(void* ptr);
 size_t malloc_usage (void);
+/// Returns memory that is not used anymore to the system (only on Linux).
+/// @return Number of bytes that were returned by the memory manager
+size_t malloc_return_unused();
 void malloc_init (void);
 void malloc_final (void);
 
