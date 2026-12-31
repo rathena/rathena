@@ -12161,8 +12161,6 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 			break;
 		case SC_BANDING:
 			val2 = (sd ? skill_banding_count(sd) : 0); // Party members in range, including the caster
-			tick_time = 5000; // [GodLesZ] tick time
-			val3 = tick / tick_time;
 			break;
 		case SC_MAGNETICFIELD:
 			tick_time = 1000; // [GodLesZ] tick time
@@ -14746,13 +14744,6 @@ TIMER_FUNC(status_change_timer){
 			break;
 		sc_timer_next(10000 + tick);
 		return 0;
-
-	case SC_BANDING:
-		if( --(sce->val3) != 0 && status_charge(bl, 0, 7 - sce->val1) ) {
-			sc_timer_next(5000 + tick);
-			return 0;
-		}
-		break;
 
 	case SC_REFLECTDAMAGE:
 		if( --(sce->val4) > 0 ) {
