@@ -8104,7 +8104,7 @@ static uint16 status_calc_speed(block_list *bl, status_change *sc, int32 speed)
 			if( sc->getSCE(SC_SWOO) )
 				val = max( val, 300 );
 			if( sc->getSCE(SC_FREEZING) )
-				val = max( val, 30 );
+				val = max( val, 70 );
 			if( sc->getSCE(SC_MARSHOFABYSS) )
 				val = max( val, sc->getSCE(SC_MARSHOFABYSS)->val3 );
 			if( sc->getSCE(SC_CAMOUFLAGE) && sc->getSCE(SC_CAMOUFLAGE)->val1 > 2 )
