@@ -250,6 +250,27 @@ AC_ARG_ENABLE(
 
 
 #
+# Code for the CPU of this machine
+#
+AC_ARG_ENABLE(
+	[native],
+	AC_HELP_STRING(
+		[--enable-native],
+		[build for the CPU of this machine (-march=native), the servers will not run on an older CPU (disabled by default)]
+	),
+	[
+		enable_native="$enableval"
+		case $enableval in
+			"no");;
+			"yes");;
+			*) AC_MSG_ERROR([[invalid argument --enable-native=$enableval... stopping]]);;
+		esac
+	],
+	[enable_native="no"]
+)
+
+
+#
 # 64bit
 #
 AC_ARG_ENABLE(
@@ -481,11 +502,10 @@ AC_PROG_CXX
 AC_PATH_PROG(AR, ar)
 AC_LANG([C++])
 
-CFLAGS="$CFLAGS -pipe -ffast-math -Wall"
+CFLAGS="$CFLAGS -pipe -Wall"
 CPPFLAGS="$CPPFLAGS -I../common"
 CXXFLAGS="$CXXFLAGS -std=c++17"
 #CXXFLAGS="$CXXFLAGS -std=gnu++17"
-CXXFLAG_CLEARS="-std=c++17"
 
 AC_C_BIGENDIAN(
 	[AC_MSG_ERROR([[bigendian is not supported... stopping]])],
@@ -563,29 +583,6 @@ AC_RUN_IFELSE(
 	]
 )
 
-
-#
-# Check if CC supports __thread attribute (Thread Local Storage)
-# (Usually our OSX friends 're lacking support of it in older llvm versions ..)
-#
-AC_MSG_CHECKING([whether $CC supports __thread specifier (TLS)])
-AC_RUN_IFELSE(
-	[AC_LANG_SOURCE([
-		__thread int g_Test = -1;
-
-		int main(int argc, char **argv){
-			g_Test = 0;
-			return g_Test;
-		}
-	])],
-	[
-		AC_MSG_RESULT([yes])
-		CPPFLAGS="$CPPFLAGS -DHAS_TLS"
-	],
-	[
-		AC_MSG_RESULT([no])
-	]
-)
 
 #
 # LTO Support test
@@ -1155,7 +1152,7 @@ esac
 #
 # zlib library (required)
 #
-if test -n "${ZLIB_HOME}" ; then
+if test -n "${ZLIB_HOME}" -a "${ZLIB_HOME}" != "/usr" ; then
 	LDFLAGS="$LDFLAGS -L${ZLIB_HOME}/lib"
 	CPPFLAGS="$CPPFLAGS -I${ZLIB_HOME}/include"
 fi
@@ -1359,16 +1356,31 @@ else
 	AC_MSG_RESULT([no])
 fi
 
-CXXFLAG_CLEARS="-std=c++17 $CPPFLAGS"
 CFLAGS="$OPT_LTO $CFLAGS" 
 CFLAGS_AR="$OPT_LTO_AR $CFLAGS"
 AC_SUBST([CFLAGS_AR])
-AC_SUBST([CXXFLAG_CLEARS])
+
+#
+# Linux x86_64
+#
+AC_MSG_CHECKING([for Linux x86_64])
+if test "`uname -s`" = "Linux" -a "`uname -m`" = "x86_64" -a "$enable_64bit" != "no" ; then
+	AC_MSG_RESULT([yes])
+	X64_FLAGS="-fno-omit-frame-pointer -fstack-protector-strong"
+	if test "$enable_native" = "yes" ; then
+		X64_FLAGS="$X64_FLAGS -march=native"
+	fi
+	CFLAGS_AR="$CFLAGS_AR $X64_FLAGS"
+	CXXFLAGS="$CXXFLAGS $X64_FLAGS"
+else
+	AC_MSG_RESULT([no])
+fi
 
 AC_MSG_NOTICE([Configure finish])
 AC_MSG_NOTICE([CPPFLAGS= $CPPFLAGS])
 AC_MSG_NOTICE([CFLAGS= $CFLAGS])
 AC_MSG_NOTICE([CFLAGS_AR= $CFLAGS_AR])
+AC_MSG_NOTICE([CXXFLAGS= $CXXFLAGS])
 AC_MSG_NOTICE([LDFLAGS= $LDFLAGS])
 #AC_MSG_NOTICE([PROD_WARN= $PROD_WARN])
 #AC_MSG_NOTICE([EXTRA_WARN= $EXTRA_WARN])
