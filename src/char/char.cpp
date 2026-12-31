@@ -1556,7 +1556,7 @@ enum e_char_del_response char_delete(struct char_session_data* sd, uint32 char_i
 
 	// Such a character does not exist in the account
 	if (i == MAX_CHARS) {
-		ShowInfo("Char deletion aborted: %s, Account ID: %u, Character ID: %u\n", name, sd->account_id, char_id);
+		ShowInfo("Char deletion aborted: Account ID: %u, Character ID: %u\n", sd->account_id, char_id);
 		return CHAR_DELETE_NOTFOUND;
 	}
 
@@ -1567,7 +1567,7 @@ enum e_char_del_response char_delete(struct char_session_data* sd, uint32 char_i
 
 	if( SQL_SUCCESS != Sql_NextRow(sql_handle) )
 	{
-		ShowInfo("Char deletion aborted: %s, Account ID: %u, Character ID: %u\n", name, sd->account_id, char_id);
+		ShowInfo("Char deletion aborted: Account ID: %u, Character ID: %u\n", sd->account_id, char_id);
 		Sql_FreeResult(sql_handle);
 		return CHAR_DELETE_NOTFOUND;
 	}
