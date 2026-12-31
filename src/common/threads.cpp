@@ -14,6 +14,8 @@
 
 #include "showmsg.hpp"
 
+t_tick (*thread_results_func)( t_tick next ) = nullptr;
+
 std::thread thread_start( const char* name, std::function<void()> func ){
 	std::thread thread;
 

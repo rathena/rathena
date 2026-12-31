@@ -27,6 +27,10 @@
  */
 std::thread thread_start( const char* name, std::function<void()> func );
 
+/// Called by the main loop in every cycle to handle the results of helper threads, nullptr if there are none.
+/// The parameter is the time in milliseconds until the next timer, the return value is the time that the main loop can sleep.
+extern t_tick (*thread_results_func)( t_tick next );
+
 /**
  * Counts the work of a group of threads, one line per group is shown together with the loop metric.
  */

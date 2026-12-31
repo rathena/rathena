@@ -25,7 +25,24 @@ SqlThreads::~SqlThreads(){
 	this->stop();
 }
 
+/// Called by the main loop.
+static t_tick sqlthreads_results( t_tick next ){
+	if( SqlThreads::call_done() ){
+		// There can be packets that were waiting for it
+		return 0;
+	}
+
+	if( SqlThreads::done_expected() > 0 && next > 1 ){
+		// Do not sleep while the main thread waits for the result of a database thread
+		return 1;
+	}
+
+	return next;
+}
+
 bool SqlThreads::start( size_t count, const s_sql_login& login ){
+	thread_results_func = sqlthreads_results;
+
 	for( size_t i = 0; i < count; i++ ){
 		std::unique_ptr<Worker> worker = std::make_unique<Worker>();
 
