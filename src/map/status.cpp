@@ -8158,7 +8158,7 @@ static uint16 status_calc_speed(block_list *bl, status_change *sc, int32 speed)
 			val = max( val, sc->getSCE(SC_CLOAKING)->val1 >= 10 ? 25 : 3 * sc->getSCE(SC_CLOAKING)->val1 - 3 );
 		if( sc->hasSCE(SC_BERSERK) ){
 #ifdef RENEWAL
-			val = max( val, sd ? 30 : 25 );
+			val = max( val, sd != nullptr ? 30 : 25 );
 #else
 			val = max( val, 25 );
 #endif
