@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "cbasetypes.hpp"
+#include "threads.hpp"
 
 /**
  * Sends the data of the connections in own threads, the main thread only hands over a copy.
@@ -57,7 +58,7 @@ private:
 		bool busy = false;			// is used by a thread
 		bool broken = false;		// can not be used anymore until it is closed
 	};
-	using clock = std::chrono::steady_clock;
+	using clock = ThreadMetric::clock;
 
 	void run();
 	void queue( int32 fd );
@@ -70,10 +71,11 @@ private:
 	const size_t max_waiting;
 	std::unique_ptr<Connection[]> connections;
 	std::vector<std::thread> threads;
+	ThreadMetric metric{ "send" };
 
 	std::mutex mutex;	// protects everything below
 	std::condition_variable work;
-	std::deque<int32> ready;	// connections with new data
+	std::deque<std::pair<clock::time_point, int32>> ready;	// connections with new data and the time they were added
 	std::deque<std::pair<clock::time_point, int32>> later;	// connections that could not take more data, the oldest first
 	size_t sleeping = 0;
 	bool stopping = false;

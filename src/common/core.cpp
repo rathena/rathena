@@ -12,6 +12,7 @@
 #include "database.hpp"
 #include "ers.hpp"
 #include "socket.hpp"
+#include "threads.hpp"
 #include "timer.hpp"
 #include "sql.hpp"
 #endif
@@ -373,6 +374,7 @@ static void loop_metric( t_tick start, t_tick timers_done ){
 	ShowInfo( "[LOOPMETRIC] %s uptime=%lud%02luh rounds=%u longest_ms=%" PRtf " (%s) timers_run=%u timers=%" PRIuPTR " sessions=%d unsent_kb=%" PRIuPTR " unsent_max_kb=%" PRIuPTR " memory_mb=%" PRIuPTR "\n",
 		SERVER_NAME, uptime / 86400, uptime % 86400 / 3600, rounds, max_time, max_in_timers ? "timers" : "network",
 		timer_metric.run - timers_run, timer_count(), sockets.sessions, sockets.queued / 1024, sockets.queued_max / 1024, malloc_usage() / 1024 );
+	ThreadMetric::show_all( end - since );
 
 	since = end;
 	max_time = 0;

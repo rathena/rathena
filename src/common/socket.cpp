@@ -964,9 +964,18 @@ struct s_socket_metric socket_metric( void ){
 		}
 
 		metric.sessions++;
-		metric.queued += session[i]->wdata_size;
-		if( session[i]->wdata_size > metric.queued_max ){
-			metric.queued_max = session[i]->wdata_size;
+
+		size_t queued = session[i]->wdata_size;
+
+#ifndef MINICORE
+		if( send_threads != nullptr ){
+			queued += send_threads->waiting( i );
+		}
+#endif
+
+		metric.queued += queued;
+		if( queued > metric.queued_max ){
+			metric.queued_max = queued;
 		}
 	}
 

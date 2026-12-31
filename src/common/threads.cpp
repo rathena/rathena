@@ -3,7 +3,9 @@
 
 #include "threads.hpp"
 
+#include <algorithm>
 #include <system_error>
+#include <vector>
 
 #ifndef _WIN32
 #include <csignal>
@@ -46,4 +48,49 @@ std::thread thread_start( const char* name, std::function<void()> func ){
 #endif
 
 	return thread;
+}
+
+// Only used by the main thread
+static std::vector<ThreadMetric*> thread_metrics;
+
+ThreadMetric::ThreadMetric( const char* name_ ) : name( name_ ){
+	thread_metrics.push_back( this );
+}
+
+ThreadMetric::~ThreadMetric(){
+	thread_metrics.erase( std::remove( thread_metrics.begin(), thread_metrics.end(), this ), thread_metrics.end() );
+}
+
+static void metric_max( std::atomic<uint64>& value, uint64 candidate ){
+	uint64 current = value.load( std::memory_order_relaxed );
+
+	while( candidate > current && !value.compare_exchange_weak( current, candidate, std::memory_order_relaxed ) );
+}
+
+void ThreadMetric::add( clock::time_point queued, clock::time_point started ){
+	uint64 wait = std::chrono::duration_cast<std::chrono::microseconds>( started - queued ).count();
+	uint64 busy = std::chrono::duration_cast<std::chrono::microseconds>( clock::now() - started ).count();
+
+	this->jobs.fetch_add( 1, std::memory_order_relaxed );
+	this->busy_us.fetch_add( busy, std::memory_order_relaxed );
+	metric_max( this->longest_wait_us, wait );
+	metric_max( this->longest_job_us, busy );
+}
+
+void ThreadMetric::show_all( t_tick elapsed ){
+	for( ThreadMetric* metric : thread_metrics ){
+		size_t threads = metric->threads;
+		uint64 jobs = metric->jobs.exchange( 0 );
+		uint64 busy = metric->busy_us.exchange( 0 );
+		uint64 wait = metric->longest_wait_us.exchange( 0 );
+		uint64 job = metric->longest_job_us.exchange( 0 );
+
+		if( threads == 0 || elapsed <= 0 ){
+			continue;
+		}
+
+		// 100 % = all threads of the group worked all the time
+		ShowInfo( "[THREADMETRIC] %s: threads=%" PRIuPTR " busy=%.1f%% jobs=%" PRIu64 " longest_job_ms=%.1f longest_wait_ms=%.1f\n",
+			metric->name, threads, busy / 10. / elapsed / threads, jobs, job / 1000., wait / 1000. );
+	}
 }

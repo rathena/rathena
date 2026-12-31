@@ -31,6 +31,8 @@ size_t SendThreads::start( size_t count ){
 		this->threads.push_back( std::move( thread ) );
 	}
 
+	this->metric.set_threads( this->threads.size() );
+
 	return this->threads.size();
 }
 
@@ -57,7 +59,7 @@ void SendThreads::queue( int32 fd ){
 	{
 		std::lock_guard<std::mutex> lock( this->mutex );
 
-		this->ready.push_back( fd );
+		this->ready.emplace_back( clock::now(), fd );
 		wake = this->sleeping > 0;
 	}
 
@@ -208,13 +210,13 @@ void SendThreads::run(){
 	std::unique_lock<std::mutex> lock( this->mutex );
 
 	while( !this->stopping ){
-		int32 fd;
+		std::pair<clock::time_point, int32> next;
 
 		if( !this->later.empty() && this->later.front().first <= clock::now() ){
-			fd = this->later.front().second;
+			next = this->later.front();
 			this->later.pop_front();
 		}else if( !this->ready.empty() ){
-			fd = this->ready.front();
+			next = this->ready.front();
 			this->ready.pop_front();
 		}else{
 			this->sleeping++;
@@ -238,7 +240,10 @@ void SendThreads::run(){
 			this->work.notify_one();
 		}
 
-		this->process( fd );
+		clock::time_point started = clock::now();
+
+		this->process( next.second );
+		this->metric.add( next.first, started );
 		lock.lock();
 	}
 }
