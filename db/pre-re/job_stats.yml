@@ -2687,6 +2687,30 @@ Body:
         Dex: 1
       - Level: 70
         Agi: 1
+  # Baby classes do not get the additional maximum weight of their job
+  - Jobs:
+      Baby_Swordman: true
+      Baby_Mage: true
+      Baby_Archer: true
+      Baby_Acolyte: true
+      Baby_Merchant: true
+      Baby_Thief: true
+      Baby_Knight: true
+      Baby_Knight2: true
+      Baby_Priest: true
+      Baby_Wizard: true
+      Baby_Blacksmith: true
+      Baby_Hunter: true
+      Baby_Assassin: true
+      Baby_Crusader: true
+      Baby_Crusader2: true
+      Baby_Monk: true
+      Baby_Sage: true
+      Baby_Rogue: true
+      Baby_Alchemist: true
+      Baby_Bard: true
+      Baby_Dancer: true
+    MaxWeight: 20000
   - Jobs:
       Baby: true
   - Jobs:
