@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -46,9 +47,11 @@
 #include "cbasetypes.hpp"
 #include "malloc.hpp"
 #include "mmo.hpp"
+#include "sendthreads.hpp"
 #include "showmsg.hpp"
 #include "strlib.hpp"
 #include "timer.hpp"
+#include "utils.hpp" // cap_value
 
 // Reuseable global packet buffer to prevent too many allocations
 // Take socket.cpp::socket_max_client_packet into consideration
@@ -408,6 +411,23 @@ int32 recv_to_fifo(int32 fd)
 	return 0;
 }
 
+#ifndef MINICORE
+// Number of threads that send the data of the clients
+static int32 send_threads_count = 1;
+static std::unique_ptr<SendThreads> send_threads;
+
+/// Used by the send threads.
+static int32 send_threads_func( int32 fd, const uint8* data, size_t len ){
+	int32 sent = sSend( fd, reinterpret_cast<const char*>( data ), static_cast<int32>( len ), MSG_NOSIGNAL );
+
+	if( sent == SOCKET_ERROR ){
+		return ( sErrno == S_EWOULDBLOCK || sErrno == S_EINTR ) ? 0 : -1;
+	}
+
+	return sent;
+}
+#endif
+
 int32 send_from_fifo(int32 fd)
 {
 	int32 len;
@@ -417,6 +437,28 @@ int32 send_from_fifo(int32 fd)
 
 	if( session[fd]->wdata_size == 0 )
 		return 0; // nothing to send
+
+#ifndef MINICORE
+	// The connections between the servers are still sent by the main thread
+	if( send_threads != nullptr && !session[fd]->flag.server ){
+		size_t size = session[fd]->wdata_size;
+
+		if( send_threads->send( fd, session[fd]->wdata, size ) ){
+			session[fd]->wdata_tick = last_tick;
+#ifdef SHOW_SERVER_STATS
+			socket_data_o += size;
+			socket_data_co += size;
+#endif
+		}else{
+			set_eof( fd );
+		}
+#ifdef SHOW_SERVER_STATS
+		socket_data_qo -= size;
+#endif
+		session[fd]->wdata_size = 0;
+		return 0;
+	}
+#endif
 
 	len = sSend(fd, (const char *) session[fd]->wdata, (int32)session[fd]->wdata_size, MSG_NOSIGNAL);
 
@@ -1470,6 +1512,8 @@ int32 socket_config_read(const char* cfgName)
 			loop_metric_interval = max( atoi( w2 ), 0 );
 		else if( !strcmpi( w1, "loop_metric_slow" ) )
 			loop_metric_slow = max( atoi( w2 ), 0 );
+		else if( !strcmpi( w1, "send_threads" ) )
+			send_threads_count = cap_value( atoi( w2 ), 0, 16 );
 		else if (!strcmpi(w1,"debug"))
 			access_debug = config_switch(w2);
 		else if (!strcmpi(w1, "dnsbl_enabled"))
@@ -1529,6 +1573,10 @@ void socket_final(void)
 		if(session[i])
 			do_close(i);
 
+#ifndef MINICORE
+	send_threads = nullptr;
+#endif
+
 	// session[0]
 	aFree(session[0]->rdata);
 	aFree(session[0]->wdata);
@@ -1570,6 +1618,12 @@ void do_close(int32 fd)
 	epevent.data.fd = fd;
 	epevent.events = EPOLLIN;
 	epoll_ctl( epfd, EPOLL_CTL_DEL, fd, &epevent ); // removing the socket from epoll when it's being closed is not required but recommended
+#endif
+
+#ifndef MINICORE
+	if( send_threads != nullptr ){
+		send_threads->close( fd ); // the socket can not be closed while a thread uses it
+	}
 #endif
 
 	sShutdown(fd, SHUT_RDWR); // Disallow further reads/writes
@@ -1754,6 +1808,14 @@ void socket_init(void)
 	memset(connect_history, 0, sizeof(connect_history));
 	add_timer_func_list(connect_check_clear, "connect_check_clear");
 	add_timer_interval(gettick()+1000, connect_check_clear, 0, 0, 5*60*1000);
+
+	if( send_threads_count > 0 ){
+		send_threads = std::make_unique<SendThreads>( send_threads_func, MAXCONN, WFIFO_MAX );
+
+		if( send_threads->start( send_threads_count ) == 0 ){
+			send_threads = nullptr;
+		}
+	}
 #endif
 
 	ShowInfo("Server supports up to '" CL_WHITE "%u" CL_RESET "' concurrent connections.\n", rlim_cur);

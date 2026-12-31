@@ -36,6 +36,7 @@
     <ClInclude Include="nullpo.hpp" />
     <ClInclude Include="packets.hpp" />
     <ClInclude Include="random.hpp" />
+    <ClInclude Include="sendthreads.hpp" />
     <ClInclude Include="showmsg.hpp" />
     <ClInclude Include="socket.hpp" />
     <ClInclude Include="sql.hpp" />
@@ -61,6 +62,7 @@
     <ClCompile Include="msg_conf.cpp" />
     <ClCompile Include="nullpo.cpp" />
     <ClCompile Include="random.cpp" />
+    <ClCompile Include="sendthreads.cpp" />
     <ClCompile Include="showmsg.cpp" />
     <ClCompile Include="socket.cpp" />
     <ClCompile Include="sql.cpp" />
