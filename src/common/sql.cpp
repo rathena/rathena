@@ -987,10 +987,12 @@ void ra_mysql_error_handler(uint32 ecode) {
 	switch( ecode ) {
 		case 2003:// Can't connect to MySQL (this error only happens here when failing to reconnect)
 			if( mysql_reconnect_type == 1 ) {
-				static uint32 retry = 1;
+				// Each thread has its own connection
+				static thread_local uint32 retry = 1;
 				if( ++retry > mysql_reconnect_count ) {
 					ShowFatalError("MySQL has been unreachable for too long, %d reconnects were attempted. Shutting Down\n", retry);
-					exit(EXIT_FAILURE);
+					// This can run in a thread. A normal exit would wait for the same thread.
+					std::_Exit(EXIT_FAILURE);
 				}
 			}
 			break;
