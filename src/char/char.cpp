@@ -1016,18 +1016,12 @@ int32 char_mmo_gender( const struct char_session_data *sd, const struct mmo_char
 
 //=====================================================================================================
 // Loads the basic character rooster for the given account. Returns total buffer used.
-int32 char_mmo_chars_fromsql( char_session_data& sd, CHARACTER_INFO chars[], uint8* count ){
-	SqlStmt stmt{ *sql_handle };
+bool char_mmo_chars_load( Sql* handle, uint32 account_id, char_list& list ){
+	SqlStmt stmt{ *handle };
 	struct mmo_charstatus p;
-	int32 j = 0, i;
 	char sex[2];
 
 	memset(&p, 0, sizeof(p));
-
-	for( i = 0; i < MAX_CHARS; i++ ) {
-		sd.found_char[i] = -1;
-		sd.unban_time[i] = 0;
-	}
 
 	// read char data
 	if( SQL_ERROR == stmt.Prepare( "SELECT "
@@ -1039,7 +1033,7 @@ int32 char_mmo_chars_fromsql( char_session_data& sd, CHARACTER_INFO chars[], uin
 		"`hotkey_rowshift2`,"
 		"`max_ap`,`ap`,`trait_point`,`pow`,`sta`,`wis`,`spl`,`con`,`crt`,"
 		"`inventory_slots`,`body_direction`,`disable_call`,`disable_partyinvite`,`disable_showcostumes`"
-		" FROM `%s` WHERE `account_id`='%d' AND `char_num` < '%d'", schema_config.char_db, sd.account_id, MAX_CHARS )
+		" FROM `%s` WHERE `account_id`='%d' AND `char_num` < '%d'", schema_config.char_db, account_id, MAX_CHARS )
 	||	SQL_ERROR == stmt.Execute()
 	||	SQL_ERROR == stmt.BindColumn( 0,  SQLDT_INT32, &p.char_id )
 	||	SQL_ERROR == stmt.BindColumn( 1,  SQLDT_UCHAR, &p.slot )
@@ -1104,15 +1098,41 @@ int32 char_mmo_chars_fromsql( char_session_data& sd, CHARACTER_INFO chars[], uin
 	)
 	{
 		SqlStmt_ShowDebug(stmt);
-		return 0;
+		return false;
 	}
 
-	for( i = 0; i < MAX_CHARS && SQL_SUCCESS == stmt.NextRow(); i++ )
-	{
+	while( list.size() < MAX_CHARS && SQL_SUCCESS == stmt.NextRow() ){
+		list.push_back( { p, sex[0] } );
+	}
+
+	return true;
+}
+
+int32 char_mmo_chars_tobuf( char_session_data& sd, const char_list* loaded, CHARACTER_INFO chars[], uint8* count ){
+	char_list list;
+	int32 j = 0;
+	uint8 i = 0;
+
+	for( int32 slot = 0; slot < MAX_CHARS; slot++ ){
+		sd.found_char[slot] = -1;
+		sd.unban_time[slot] = 0;
+	}
+
+	if( loaded == nullptr ){
+		if( !char_mmo_chars_load( sql_handle, sd.account_id, list ) ){
+			return 0;
+		}
+
+		loaded = &list;
+	}
+
+	for( const s_char_list_entry& entry : *loaded ){
+		struct mmo_charstatus p = entry.status;
+
 		sd.found_char[p.slot] = p.char_id;
 		sd.unban_time[p.slot] = p.unban_time;
-		p.sex = char_mmo_gender( &sd, &p, sex[0] );
-		j += char_mmo_char_tobuf( chars[i], p );
+		p.sex = char_mmo_gender( &sd, &p, entry.db_sex );
+		j += char_mmo_char_tobuf( chars[i++], p );
 
 		// Addon System
 		// store the required info into the session

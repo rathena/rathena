@@ -388,6 +388,49 @@ bool chclif_parse_pincode_setnew( int32 fd, char_session_data& sd ){
 }
 #endif
 
+/// Marks the session, so that its next packets wait until the data was loaded
+/// @return number of the request
+static uint32 chclif_loading_start( char_session_data& sd ){
+	static uint32 last = 0;
+
+	if( ++last == 0 ){
+		last = 1;
+	}
+
+	sd.loading = last;
+
+	return last;
+}
+
+/// Returns the session that waits for the data or nullptr if the client is gone
+static char_session_data* chclif_loading_session( int32 fd, uint32 number ){
+	if( !session_isActive( fd ) ){
+		return nullptr;
+	}
+
+	char_session_data* sd = static_cast<char_session_data*>( session[fd]->session_data );
+
+	// The number of the connection could be used by somebody else now
+	return sd != nullptr && sd->loading == number ? sd : nullptr;
+}
+
+void chclif_load_list( int32 fd, char_session_data& session_data, char_list_func done ){
+	uint32 number = chclif_loading_start( session_data );
+	uint32 account_id = session_data.account_id;
+	std::shared_ptr<char_list> list = std::make_shared<char_list>();
+
+	char_save_run( [account_id, list]( Sql* handle ){
+		return char_mmo_chars_load( handle, account_id, *list );
+	}, [fd, number, list, done]( bool success ){
+		char_session_data* sd = chclif_loading_session( fd, number );
+
+		if( sd != nullptr ){
+			sd->loading = 0;
+			done( fd, *sd, *list );
+		}
+	} );
+}
+
 //----------------------------------------
 // Tell client how many pages, kRO sends 17 (Yommy)
 //----------------------------------------
@@ -406,7 +449,7 @@ void chclif_charlist_notify( int32 fd, struct char_session_data* sd ){
 //----------------------------------------
 // Function to send characters to a player
 //----------------------------------------
-int32 chclif_mmo_send006b( int32 fd, struct char_session_data& sd ){
+static int32 chclif_mmo_send006b( int32 fd, struct char_session_data& sd, const char_list* list ){
 	if (charserv_config.save_log)
 		ShowInfo( "Loading Char Data (" CL_BOLD "%d" CL_RESET ")\n", sd.account_id );
 
@@ -423,7 +466,7 @@ int32 chclif_mmo_send006b( int32 fd, struct char_session_data& sd ){
 	p->premium_end = MIN_CHARS + sd.chars_vip;
 #endif
 	safestrncpy( p->extension, "", sizeof( p->extension ) );
-	p->packetLength += char_mmo_chars_fromsql( sd, p->characters );
+	p->packetLength += char_mmo_chars_tobuf( sd, list, p->characters );
 
 	socket_send( fd, p );
 
@@ -451,14 +494,14 @@ void chclif_mmo_send082d( int32 fd, char_session_data& sd){
 	socket_send( fd, p );
 }
 
-void chclif_mmo_send099d( int32 fd, struct char_session_data& sd ){
+static void chclif_mmo_send099d( int32 fd, struct char_session_data& sd, const char_list* list ){
 	uint8 count = 0;
 
 	PACKET_HC_ACK_CHARINFO_PER_PAGE* p = reinterpret_cast<PACKET_HC_ACK_CHARINFO_PER_PAGE*>( packet_buffer );
 
 	p->packetType = HEADER_HC_ACK_CHARINFO_PER_PAGE;
 	p->packetLength = sizeof( *p );
-	p->packetLength += char_mmo_chars_fromsql( sd, p->characters, &count );
+	p->packetLength += char_mmo_chars_tobuf( sd, list, p->characters, &count );
 
 	socket_send( fd, p );
 
@@ -475,13 +518,13 @@ void chclif_mmo_send099d( int32 fd, struct char_session_data& sd ){
 /*
  * Function to choose which kind of charlist to send to client depending on his version
  */
-void chclif_mmo_char_send( int32 fd, char_session_data& sd ){
+void chclif_mmo_char_send( int32 fd, char_session_data& sd, const char_list* list ){
 #if PACKETVER >= 20130000
 	chclif_mmo_send082d(fd, sd);
-	chclif_mmo_send006b(fd, sd);
+	chclif_mmo_send006b(fd, sd, list);
 	chclif_charlist_notify( fd, &sd );
 #else
-	chclif_mmo_send006b(fd,sd);
+	chclif_mmo_send006b(fd, sd, list);
 	//@FIXME dump from kro doesn't show 6b transmission
 #endif
 
@@ -894,7 +937,9 @@ int32 chclif_parse_reqtoconnect(int32 fd, struct char_session_data* sd,uint32 ip
 bool chclif_parse_req_charlist( int32 fd, char_session_data& sd ){
 	const PACKET_CH_CHARLIST_REQ* p = reinterpret_cast<PACKET_CH_CHARLIST_REQ*>( RFIFOP( fd, 0 ) );
 
-	chclif_mmo_send099d( fd, sd );
+	chclif_load_list( fd, sd, []( int32 fd, char_session_data& sd, const char_list& list ){
+		chclif_mmo_send099d( fd, sd, &list );
+	} );
 
 	return true;
 }
@@ -919,32 +964,6 @@ void chclif_send_map_data( int32 fd, std::shared_ptr<struct mmo_charstatus> cd, 
 #endif
 
 	socket_send( fd, p );
-}
-
-/// Marks the session, so that its next packets wait until the data was loaded
-/// @return number of the request
-static uint32 chclif_loading_start( char_session_data& sd ){
-	static uint32 last = 0;
-
-	if( ++last == 0 ){
-		last = 1;
-	}
-
-	sd.loading = last;
-
-	return last;
-}
-
-/// Returns the session that waits for the data or nullptr if the client is gone
-static char_session_data* chclif_loading_session( int32 fd, uint32 number ){
-	if( !session_isActive( fd ) ){
-		return nullptr;
-	}
-
-	char_session_data* sd = static_cast<char_session_data*>( session[fd]->session_data );
-
-	// The number of the connection could be used by somebody else now
-	return sd != nullptr && sd->loading == number ? sd : nullptr;
 }
 
 using charselect_func = std::function<void( int32 fd, char_session_data& sd, std::shared_ptr<struct mmo_charstatus> cd )>;

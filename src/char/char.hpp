@@ -321,7 +321,19 @@ bool char_mmo_char_load( Sql* handle, uint32 char_id, struct mmo_charstatus* p, 
 /// Has to be called in the main thread after a character was loaded
 void char_mmo_char_loaded( struct mmo_charstatus* p, bool load_everything, char db_sex );
 int32 char_mmo_char_fromsql(uint32 char_id, struct mmo_charstatus* p, bool load_everything);
-int32 char_mmo_chars_fromsql( char_session_data& sd, CHARACTER_INFO chars[], uint8* count = nullptr );
+/// Character of the list that is sent to the client
+struct s_char_list_entry{
+	struct mmo_charstatus status;
+	char db_sex;
+};
+
+using char_list = std::vector<s_char_list_entry>;
+
+/// Loads the characters of an account. It does not use anything else of the main thread, so it can run in a thread.
+bool char_mmo_chars_load( Sql* handle, uint32 account_id, char_list& list );
+/// Creates the list for the client
+/// @param loaded: Characters that were already loaded or nullptr to load them now
+int32 char_mmo_chars_tobuf( char_session_data& sd, const char_list* loaded, CHARACTER_INFO chars[], uint8* count = nullptr );
 enum e_char_del_response char_delete(struct char_session_data* sd, uint32 char_id);
 int32 char_rename_char_sql(struct char_session_data *sd, uint32 char_id);
 int32 char_divorce_char_sql(int32 partner_id1, int32 partner_id2);
