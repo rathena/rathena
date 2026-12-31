@@ -4,6 +4,7 @@
 #ifndef LOGIN_HPP
 #define LOGIN_HPP
 
+#include <functional>
 #include <memory>
 
 #include <common/cbasetypes.hpp>
@@ -55,6 +56,7 @@ struct login_session_data {
 	int32 has_client_hash;		///client ha sent an hash
 
 	int32 fd;				///socket of client
+	uint32 auth_id;			///number of the authentication that is running or 0
 
 	char web_auth_token[WEB_AUTH_TOKEN_LENGTH]; /// web authentication token
 };
@@ -235,6 +237,12 @@ int32 login_mmo_auth_new(const char* userid, const char* pass, const char sex, c
  *	x: acc state (TODO document me deeper)
  */
 int32 login_mmo_auth(struct login_session_data* sd, bool isServer);
+
+using login_auth_func = std::function<void( struct login_session_data* sd, int32 result )>;
+
+/// Checks the login of a client without waiting for the database.
+/// @param done: Is called with the result, see login_mmo_auth. It is not called if the client disconnects before.
+void login_mmo_auth_client( struct login_session_data* sd, login_auth_func done );
 
 int32 login_get_usercount( int32 users );
 
