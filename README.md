@@ -35,11 +35,10 @@ CPU | 1 Core | 2 Cores
 RAM | 1 GB | 2 GB
 Disk Space | 300 MB | 500 MB
 
-### Operating System & Preferred Compiler
-Operating System | Compiler
-------|------
-Linux  | [gcc-6 or newer](https://www.gnu.org/software/gcc/gcc-6/) / [Make](https://www.gnu.org/software/make/)
-Windows | [MS Visual Studio 2017 or newer](https://www.visualstudio.com/downloads/)
+### Supported Operating Systems & Compilers
+Actively maintained versions of Linux, macOS and Windows are supported
+
+For information about supported compilers and minimum compiler versions, see our [Compiler Support Policy](doc/supported_compilers.md).
 
 ### Required Applications
 Application | Name
