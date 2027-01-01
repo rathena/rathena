@@ -25866,6 +25866,10 @@ static int32 clif_parse(int32 fd)
 		sd->cryptKey = ((sd->cryptKey * clif_cryptKey[1]) + clif_cryptKey[2]) & 0xFFFFFFFF; // Update key for the next packet
 #endif
 
+	if( !packet_db[cmd].same_map ){
+		cores_alone();
+	}
+
 	if( packet_db[cmd].func == clif_parse_debug )
 		packet_db[cmd].func(fd, sd);
 	else if( packet_db[cmd].func != nullptr ) {
@@ -25936,6 +25940,33 @@ void packetdb_readdb(){
 /*==========================================
  *
  *------------------------------------------*/
+/// Marks the packets that only use things on the map of the player. All others are handled by a core that is alone, so the rest of
+/// this file does not have to care about several cores. Only the packets that are sent all the time are worth it.
+static void packetdb_set_same_map(){
+	static const std::unordered_set<void (*)( int32, map_session_data* )> functions = {
+		clif_parse_ActionRequest,
+		clif_parse_ChangeDir,
+		clif_parse_Emotion,
+		clif_parse_GetCharNameRequest,
+		clif_parse_GlobalMessage,
+		clif_parse_TakeItem,
+		clif_parse_TickSend,
+		clif_parse_UseSkillToId,
+		clif_parse_UseSkillToPos,
+		clif_parse_WalkToXY,
+	};
+
+	for( struct s_packet_db& packet : packet_db ){
+		packet.same_map = functions.find( packet.func ) != functions.end();
+	}
+}
+
+int32 clif_socket_group( int32 fd ){
+	map_session_data* sd = static_cast<map_session_data*>( session[fd]->session_data );
+
+	return sd != nullptr ? map_group( sd->m ) : -1;
+}
+
 void do_init_clif(void) {
 	const int32 colors[COLOR_MAX] = {
 		0x00FF00, // COLOR_DEFAULT
@@ -25955,6 +25986,7 @@ void do_init_clif(void) {
 	}
 
 	packetdb_readdb();
+	packetdb_set_same_map();
 
 	set_defaultparse(clif_parse);
 	set_recv_filter( clif_recv_filter );
