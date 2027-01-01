@@ -269,7 +269,7 @@ static char map_ip_str[128];
 static uint32 map_ip;
 static uint32 bind_ip = INADDR_ANY;
 static uint16 map_port = 5121;
-static bool clif_ally_only = false;
+static CORE_LOCAL bool clif_ally_only = false;
 int32 map_fd;
 
 static int32 clif_parse (int32 fd);
@@ -3061,6 +3061,8 @@ static void clif_inventoryEnd( map_session_data *sd, e_inventory_type type ){
 void clif_inventorylist( map_session_data *sd ){
 	nullpo_retv( sd );
 
+	cores_alone();
+
 #if PACKETVER_RE_NUM >= 20180912 || PACKETVER_ZERO_NUM >= 20180919 || PACKETVER_MAIN_NUM >= 20181002
 	e_inventory_type type = INVTYPE_INVENTORY;
 
@@ -3156,6 +3158,8 @@ void clif_equiplist( map_session_data *sd ){
 }
 
 void clif_storagelist( map_session_data* sd, const struct item* items, int32 items_length, const char *storename ){
+	cores_alone();
+
 #if PACKETVER_RE_NUM >= 20180912 || PACKETVER_ZERO_NUM >= 20180919 || PACKETVER_MAIN_NUM >= 20181002
 	e_inventory_type type = INVTYPE_STORAGE;
 
@@ -3241,6 +3245,8 @@ void clif_storagelist( map_session_data* sd, const struct item* items, int32 ite
 
 void clif_cartlist( map_session_data *sd ){
 	nullpo_retv( sd );
+
+	cores_alone();
 
 #if PACKETVER_RE_NUM >= 20180912 || PACKETVER_ZERO_NUM >= 20180919 || PACKETVER_MAIN_NUM >= 20181002
 	e_inventory_type type = INVTYPE_CART;
@@ -16430,7 +16436,7 @@ void clif_Mail_read( map_session_data *sd, int32 mail_id ){
 
 		if (msg->status == MAIL_UNREAD) {
 			msg->status = MAIL_READ;
-			intif_Mail_read(mail_id);
+			intif_Mail_read( sd->status.char_id, mail_id );
 			clif_parse_Mail_refreshinbox(fd, sd);
 
 			sd->mail.inbox.unread--;
@@ -25659,6 +25665,83 @@ void clif_parse_MoveFromKafraFav( int32 fd, map_session_data* sd ){
 #endif
 }
 
+static std::string clif_packet_name( uint16 cmd ){
+	char name[7];
+
+	safesnprintf( name, sizeof( name ), "0x%04x", cmd );
+
+	return name;
+}
+
+/// Checks the packets of the clients. It is called by the receive thread, so it can not use sessions, players or anything that changes.
+/// packet_db is only changed before the first client connects.
+static e_recv_action clif_recv_filter( const uint8* data, size_t size, RecvFilterState& state, size_t& length, std::string& reason ){
+	uint16 cmd = RBUFW( data, 0 );
+
+#ifdef PACKET_OBFUSCATION
+	if( !state.logged_in ){
+		state.key = clif_cryptKey[0] * clif_cryptKey[1] + clif_cryptKey[2];
+	}
+
+	// The packet itself is not changed, clif_parse decrypts it again
+	cmd = cmd ^ ( ( state.key >> 16 ) & 0x7FFF );
+#endif
+
+	if( cmd > MAX_PACKET_DB || cmd < MIN_PACKET_DB || packet_db[cmd].len == 0 ){
+		if( !state.logged_in ){
+			// clif_parse shows more information about it
+			length = std::min<size_t>( size, RECV_MAX_PACKET );
+			return RECV_PASS;
+		}
+
+		reason = "unsupported packet " + clif_packet_name( cmd );
+		return RECV_CLOSE;
+	}
+
+	int32 packet_len = packet_db[cmd].len;
+
+	if( packet_len == -1 ){ // variable-length packet
+		if( size < 4 ){
+			return RECV_WAIT;
+		}
+
+		packet_len = RBUFW( data, 2 );
+	}
+
+	if( packet_len < 2 || packet_len > RECV_MAX_PACKET || ( packet_db[cmd].len == -1 && packet_len < 4 ) ){
+		reason = "packet " + clif_packet_name( cmd ) + " has the invalid length " + std::to_string( packet_len );
+		return RECV_CLOSE;
+	}
+
+	if( size < static_cast<size_t>( packet_len ) ){
+		// The rest was not received yet
+		return RECV_WAIT;
+	}
+
+	length = packet_len;
+
+	// The client sends these by itself
+	if( packet_db[cmd].func != clif_parse_TickSend && !recv_filter_count( state, cmd, reason ) ){
+		return RECV_CLOSE;
+	}
+
+	if( !state.logged_in ){
+		if( packet_db[cmd].func != clif_parse_WantToConnection ){
+			// Nothing else is handled before the login
+			return RECV_DROP;
+		}
+
+		state.logged_in = true;
+	}
+
+#ifdef PACKET_OBFUSCATION
+	// Key for the next packet
+	state.key = state.key * clif_cryptKey[1] + clif_cryptKey[2];
+#endif
+
+	return RECV_PASS;
+}
+
 /*==========================================
  * Main client packet processing function
  *------------------------------------------*/
@@ -25783,6 +25866,10 @@ static int32 clif_parse(int32 fd)
 		sd->cryptKey = ((sd->cryptKey * clif_cryptKey[1]) + clif_cryptKey[2]) & 0xFFFFFFFF; // Update key for the next packet
 #endif
 
+	if( !packet_db[cmd].same_map ){
+		cores_alone();
+	}
+
 	if( packet_db[cmd].func == clif_parse_debug )
 		packet_db[cmd].func(fd, sd);
 	else if( packet_db[cmd].func != nullptr ) {
@@ -25853,6 +25940,33 @@ void packetdb_readdb(){
 /*==========================================
  *
  *------------------------------------------*/
+/// Marks the packets that only use things on the map of the player. All others are handled by a core that is alone, so the rest of
+/// this file does not have to care about several cores. Only the packets that are sent all the time are worth it.
+static void packetdb_set_same_map(){
+	static const std::unordered_set<void (*)( int32, map_session_data* )> functions = {
+		clif_parse_ActionRequest,
+		clif_parse_ChangeDir,
+		clif_parse_Emotion,
+		clif_parse_GetCharNameRequest,
+		clif_parse_GlobalMessage,
+		clif_parse_TakeItem,
+		clif_parse_TickSend,
+		clif_parse_UseSkillToId,
+		clif_parse_UseSkillToPos,
+		clif_parse_WalkToXY,
+	};
+
+	for( struct s_packet_db& packet : packet_db ){
+		packet.same_map = functions.find( packet.func ) != functions.end();
+	}
+}
+
+int32 clif_socket_group( int32 fd ){
+	map_session_data* sd = static_cast<map_session_data*>( session[fd]->session_data );
+
+	return sd != nullptr ? map_group( sd->m ) : -1;
+}
+
 void do_init_clif(void) {
 	const int32 colors[COLOR_MAX] = {
 		0x00FF00, // COLOR_DEFAULT
@@ -25872,8 +25986,10 @@ void do_init_clif(void) {
 	}
 
 	packetdb_readdb();
+	packetdb_set_same_map();
 
 	set_defaultparse(clif_parse);
+	set_recv_filter( clif_recv_filter );
 	if( make_listen_bind(bind_ip,map_port) == -1 ) {
 		ShowFatalError("Failed to bind to port '" CL_WHITE "%d" CL_RESET "'\n",map_port);
 		exit(EXIT_FAILURE);

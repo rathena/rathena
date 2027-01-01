@@ -1435,6 +1435,11 @@ int32 unit_warp(block_list *bl,int16 m,int16 x,int16 y,clr_type type)
 	if(bl->prev==nullptr || !ud)
 		return 1;
 
+	// The other map can belong to another core
+	if( m >= 0 && m != bl->m ){
+		cores_alone();
+	}
+
 	if (type == CLR_DEAD)
 		// Type 1 is invalid, since you shouldn't warp a bl with the "death"
 		// animation, it messes up with unit_remove_map! [Skotlex]
@@ -3918,6 +3923,11 @@ int32 unit_free(block_list *bl, clr_type clrtype)
 
 	nullpo_ret(ud);
 
+	// Everything except monsters is known by things that do not belong to this map
+	if( bl->type != BL_MOB ){
+		cores_alone();
+	}
+
 	FreeBlockLock freeLock;
 
 	if( bl->prev )	// Players are supposed to logout with a "warp" effect.
@@ -4281,14 +4291,14 @@ void unit_addshadowscar(unit_data &ud, int32 interval) {
  * called in map::do_init
  */
 void do_init_unit(void){
-	add_timer_func_list(unit_attack_timer,  "unit_attack_timer");
-	add_timer_func_list(unit_walktoxy_timer,"unit_walktoxy_timer");
-	add_timer_func_list(unit_walktobl_sub, "unit_walktobl_sub");
-	add_timer_func_list(unit_delay_walktoxy_timer,"unit_delay_walktoxy_timer");
-	add_timer_func_list(unit_delay_walktobl_timer,"unit_delay_walktobl_timer");
-	add_timer_func_list(unit_teleport_timer,"unit_teleport_timer");
-	add_timer_func_list(unit_step_timer,"unit_step_timer");
-	add_timer_func_list(unit_shadowscar_timer, "unit_shadowscar_timer");
+	add_timer_unit_func(unit_attack_timer,  "unit_attack_timer");
+	add_timer_unit_func(unit_walktoxy_timer,"unit_walktoxy_timer");
+	add_timer_unit_func(unit_walktobl_sub, "unit_walktobl_sub");
+	add_timer_unit_func(unit_delay_walktoxy_timer,"unit_delay_walktoxy_timer");
+	add_timer_unit_func(unit_delay_walktobl_timer,"unit_delay_walktobl_timer");
+	add_timer_unit_func(unit_teleport_timer,"unit_teleport_timer");
+	add_timer_unit_func(unit_step_timer,"unit_step_timer");
+	add_timer_unit_func(unit_shadowscar_timer, "unit_shadowscar_timer");
 }
 
 /**

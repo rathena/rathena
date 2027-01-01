@@ -236,6 +236,17 @@ static void logclif_auth_failed(struct login_session_data* sd, int32 result) {
 	}
 }
 
+/// Checks the login and sends the result to the client
+static void logclif_auth( struct login_session_data& sd ){
+	login_mmo_auth_client( &sd, []( struct login_session_data* session_data, int32 result ){
+		if( result == -1 ){
+			logclif_auth_ok( session_data );
+		}else{
+			logclif_auth_failed( session_data, result );
+		}
+	} );
+}
+
 /**
  * Received a keepalive packet to maintain connection.
  * 0x200 <account.userid>.24B.
@@ -282,13 +293,7 @@ static bool logclif_parse_reqauth_raw( int32 fd, login_session_data& sd ){
 
 	sd.passwdenc = 0;
 
-	int32 result = login_mmo_auth( &sd, false );
-
-	if( result == -1 ){
-		logclif_auth_ok( &sd );
-	}else{
-		logclif_auth_failed( &sd, result );
-	}
+	logclif_auth( sd );
 
 	return true;
 }
@@ -314,13 +319,7 @@ static bool logclif_parse_reqauth_md5( int32 fd, login_session_data& sd ){
 		return false;
 	}
 
-	int32 result = login_mmo_auth( &sd, false );
-
-	if( result == -1 ){
-		logclif_auth_ok( &sd );
-	}else{
-		logclif_auth_failed( &sd, result );
-	}
+	logclif_auth( sd );
 
 	return true;
 }
@@ -348,13 +347,7 @@ static bool logclif_parse_reqauth_sso( int32 fd, login_session_data& sd ){
 
 	sd.passwdenc = 0;
 
-	int32 result = login_mmo_auth( &sd, false );
-
-	if( result == -1 ){
-		logclif_auth_ok( &sd );
-	}else{
-		logclif_auth_failed( &sd, result );
-	}
+	logclif_auth( sd );
 
 	return true;
 }
@@ -535,7 +528,8 @@ int32 logclif_parse(int32 fd) {
 		sd->fd = fd;
 	}
 
-	while( RFIFOREST(fd) >= 2 )
+	// The next packet has to wait until the login was checked
+	while( sd->auth_id == 0 && RFIFOREST(fd) >= 2 )
 	{
 		uint16 command = RFIFOW(fd,0);
 

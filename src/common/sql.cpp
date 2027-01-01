@@ -6,6 +6,7 @@
 #include <cstdlib>// strtoul
 
 #include "cbasetypes.hpp"
+#include "cores.hpp"
 #include "cli.hpp"
 #include "malloc.hpp"
 #include "showmsg.hpp"
@@ -22,6 +23,7 @@ void ra_mysql_error_handler(uint32 ecode);
 
 int32 mysql_reconnect_type;
 uint32 mysql_reconnect_count;
+int32 sql_threads = 2;
 
 /// Sql handle
 struct Sql
@@ -32,6 +34,7 @@ struct Sql
 	MYSQL_ROW row;
 	unsigned long* lengths;
 	int32 keepalive;
+	void (*guard)( const char* query );
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -66,6 +69,10 @@ uint32 Sql_GetError( Sql* self ){
 	return mysql_errno( &self->handle );
 }
 
+uint64 Sql_ConnectionId( Sql* self ){
+	return mysql_thread_id( &self->handle );
+}
+
 static int32 Sql_P_Keepalive(Sql* self);
 
 /**
@@ -76,9 +83,10 @@ static int32 Sql_P_Keepalive(Sql* self);
  * @param host : hostname
  * @param port : port
  * @param db : schema name
+ * @param keepalive : if a timer should check the connection regularly
  * @return 
  */
-int32 Sql_Connect(Sql* self, const char* user, const char* passwd, const char* host, uint16 port, const char* db)
+int32 Sql_Connect(Sql* self, const char* user, const char* passwd, const char* host, uint16 port, const char* db, bool keepalive)
 {
 	if( self == nullptr )
 		return SQL_ERROR;
@@ -97,6 +105,10 @@ int32 Sql_Connect(Sql* self, const char* user, const char* passwd, const char* h
 	{
 		ShowSQL("%s\n", mysql_error(&self->handle));
 		return SQL_ERROR;
+	}
+
+	if( !keepalive ){
+		return SQL_SUCCESS;
 	}
 
 	self->keepalive = Sql_P_Keepalive(self);
@@ -260,12 +272,19 @@ int32 Sql_Query(Sql* self, const char* query, ...)
 /// Executes a query.
 int32 Sql_QueryV(Sql* self, const char* query, va_list args)
 {
+	cores_alone();
+
 	if( self == nullptr )
 		return SQL_ERROR;
 
 	Sql_FreeResult(self);
 	StringBuf_Clear(&self->buf);
 	StringBuf_Vprintf(&self->buf, query, args);
+
+	if( self->guard != nullptr ){
+		self->guard( StringBuf_Value( &self->buf ) );
+	}
+
 	if( mysql_real_query(&self->handle, StringBuf_Value(&self->buf), (unsigned long)StringBuf_Length(&self->buf)) )
 	{
 		ShowSQL("DB error - %s\n", mysql_error(&self->handle));
@@ -287,12 +306,19 @@ int32 Sql_QueryV(Sql* self, const char* query, va_list args)
 /// Executes a query.
 int32 Sql_QueryStr(Sql* self, const char* query)
 {
+	cores_alone();
+
 	if( self == nullptr )
 		return SQL_ERROR;
 
 	Sql_FreeResult(self);
 	StringBuf_Clear(&self->buf);
 	StringBuf_AppendStr(&self->buf, query);
+
+	if( self->guard != nullptr ){
+		self->guard( StringBuf_Value( &self->buf ) );
+	}
+
 	if( mysql_real_query(&self->handle, StringBuf_Value(&self->buf), (unsigned long)StringBuf_Length(&self->buf)) )
 	{
 		ShowSQL("DB error - %s\n", mysql_error(&self->handle));
@@ -623,7 +649,7 @@ void SqlStmt::ShowDebugTruncatedColumn( size_t i ){
 
 
 /// Allocates and initializes a new SqlStmt handle.
-SqlStmt::SqlStmt( Sql& sql ){
+SqlStmt::SqlStmt( Sql& sql_ ) : sql( sql_ ){
 	this->stmt = mysql_stmt_init( &sql.handle );
 
 	if( this->stmt == nullptr ){
@@ -659,9 +685,15 @@ int32 SqlStmt::Prepare(const char* query, ...){
 
 /// Prepares the statement.
 int32 SqlStmt::PrepareV(const char* query, va_list args){
+	cores_alone();
+
 	this->FreeResult();
 	StringBuf_Clear( &this->buf );
 	StringBuf_Vprintf( &this->buf, query, args );
+
+	if( this->sql.guard != nullptr ){
+		this->sql.guard( StringBuf_Value( &this->buf ) );
+	}
 
 	if( mysql_stmt_prepare( this->stmt, StringBuf_Value( &this->buf ), (unsigned long)StringBuf_Length( &this->buf ) ) ){
 		ShowSQL( "DB error - %s\n", mysql_stmt_error( this->stmt ) );
@@ -678,9 +710,15 @@ int32 SqlStmt::PrepareV(const char* query, va_list args){
 
 /// Prepares the statement.
 int32 SqlStmt::PrepareStr(const char* query){
+	cores_alone();
+
 	this->FreeResult();
 	StringBuf_Clear( &this->buf );
 	StringBuf_AppendStr( &this->buf, query );
+
+	if( this->sql.guard != nullptr ){
+		this->sql.guard( StringBuf_Value( &this->buf ) );
+	}
 
 	if( mysql_stmt_prepare( this->stmt, StringBuf_Value( &this->buf ), (unsigned long)StringBuf_Length( &this->buf ) ) ){
 		ShowSQL( "DB error - %s\n", mysql_stmt_error( this->stmt ) );
@@ -734,6 +772,8 @@ int32 SqlStmt::BindParam(size_t idx, enum SqlDataType buffer_type, void* buffer,
 
 /// Executes the prepared statement.
 int32 SqlStmt::Execute(){
+	cores_alone();
+
 	this->FreeResult();
 
 	if( ( this->bind_params && mysql_stmt_bind_param( this->stmt, this->params ) ) ||
@@ -962,10 +1002,12 @@ void ra_mysql_error_handler(uint32 ecode) {
 	switch( ecode ) {
 		case 2003:// Can't connect to MySQL (this error only happens here when failing to reconnect)
 			if( mysql_reconnect_type == 1 ) {
-				static uint32 retry = 1;
+				// Each thread has its own connection
+				static thread_local uint32 retry = 1;
 				if( ++retry > mysql_reconnect_count ) {
 					ShowFatalError("MySQL has been unreachable for too long, %d reconnects were attempted. Shutting Down\n", retry);
-					exit(EXIT_FAILURE);
+					// This can run in a thread. A normal exit would wait for the same thread.
+					std::_Exit(EXIT_FAILURE);
 				}
 			}
 			break;
@@ -1006,12 +1048,26 @@ void Sql_inter_server_read(const char* cfgName, bool first) {
 			mysql_reconnect_count = atoi(w2);
 			if( mysql_reconnect_count < 1 )
 				mysql_reconnect_count = 1;
+		} else if(!strcmpi(w1,"sql_threads")) {
+			sql_threads = atoi(w2);
+			if( sql_threads < 0 || sql_threads > 32 ){
+				ShowError( "%s::sql_threads is set to %d which is not valid, defaulting to 2...\n", cfgName, sql_threads );
+				sql_threads = 2;
+			}
 		} else if(!strcmpi(w1,"import"))
 			Sql_inter_server_read(w2,false);
 	}
 	fclose(fp);
 
 	return;
+}
+
+void Sql_SetGuard( Sql* self, void (*guard)( const char* query ) ){
+	self->guard = guard;
+}
+
+void Sql_ThreadEnd(){
+	mysql_thread_end();
 }
 
 void Sql_Init(void) {

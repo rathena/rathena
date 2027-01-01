@@ -69,6 +69,8 @@ struct s_packet_db {
 	int16 len;
 	void (*func)(int32, map_session_data *);
 	int16 pos[MAX_PACKET_POS];
+	/// The function only uses things on the map of the player, so each core can do this for its own maps (see cores.hpp)
+	bool same_map;
 };
 
 #ifdef PACKET_OBFUSCATION
@@ -202,6 +204,9 @@ enum class e_purchase_result : uint8{
 
 #define packet_len(cmd) packet_db[cmd].len
 extern struct s_packet_db packet_db[MAX_PACKET_DB+1];
+
+/// Returns the group (see cores.hpp) of a connection: the map of the player. -1 = there is no player yet or anymore
+int32 clif_socket_group( int32 fd );
 
 // local define
 enum send_target : uint8_t {

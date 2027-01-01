@@ -5,6 +5,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 
 #include <common/malloc.hpp>
 #include <common/mmo.hpp>
@@ -15,51 +16,53 @@
 #include <common/utils.hpp>
 
 #include "char.hpp"
+#include "char_mapif.hpp"
 #include "inter.hpp"
 
-struct s_pet *pet_pt;
-int32 mapif_load_pet(int32 fd, uint32 account_id, uint32 char_id, int32 pet_id);
 
 //---------------------------------------------------------
-int32 inter_pet_tosql(int32 pet_id, struct s_pet* p)
+/// Runs in a thread
+static bool inter_pet_tosql( Sql* handle, struct s_pet* p )
 {
 	//`pet` (`pet_id`, `class`,`name`,`account_id`,`char_id`,`level`,`egg_id`,`equip`,`intimate`,`hungry`,`rename_flag`,`incubate`,`autofeed`)
 	char esc_name[NAME_LENGTH*2+1];// escaped pet name
 
-	Sql_EscapeStringLen(sql_handle, esc_name, p->name, strnlen(p->name, NAME_LENGTH));
+	Sql_EscapeStringLen(handle, esc_name, p->name, strnlen(p->name, NAME_LENGTH));
 	p->hungry = cap_value(p->hungry, 0, 100);
 	p->intimate = cap_value(p->intimate, 0, 1000);
 
-	if( pet_id == -1 )
+	if( p->pet_id == -1 )
 	{// New pet.
-		if( SQL_ERROR == Sql_Query(sql_handle, "INSERT INTO `%s` "
+		if( SQL_ERROR == Sql_Query(handle, "INSERT INTO `%s` "
 			"(`class`,`name`,`account_id`,`char_id`,`level`,`egg_id`,`equip`,`intimate`,`hungry`,`rename_flag`,`incubate`,`autofeed`) "
 			"VALUES ('%d', '%s', '%d', '%d', '%d', '%u', '%u', '%d', '%d', '%d', '%d', '%d')",
 			schema_config.pet_db, p->class_, esc_name, p->account_id, p->char_id, p->level, p->egg_id,
 			p->equip, p->intimate, p->hungry, p->rename_flag, p->incubate, p->autofeed) )
 		{
-			Sql_ShowDebug(sql_handle);
-			return 0;
+			Sql_ShowDebug(handle);
+			return false;
 		}
-		p->pet_id = (int32)Sql_LastInsertId(sql_handle);
+		p->pet_id = (int32)Sql_LastInsertId(handle);
 	}
 	else
 	{// Update pet.
-		if( SQL_ERROR == Sql_Query(sql_handle, "UPDATE `%s` SET `class`='%d',`name`='%s',`account_id`='%d',`char_id`='%d',`level`='%d',`egg_id`='%u',`equip`='%u',`intimate`='%d',`hungry`='%d',`rename_flag`='%d',`incubate`='%d',`autofeed`='%d' WHERE `pet_id`='%d'",
+		if( SQL_ERROR == Sql_Query(handle, "UPDATE `%s` SET `class`='%d',`name`='%s',`account_id`='%d',`char_id`='%d',`level`='%d',`egg_id`='%u',`equip`='%u',`intimate`='%d',`hungry`='%d',`rename_flag`='%d',`incubate`='%d',`autofeed`='%d' WHERE `pet_id`='%d'",
 			schema_config.pet_db, p->class_, esc_name, p->account_id, p->char_id, p->level, p->egg_id,
 			p->equip, p->intimate, p->hungry, p->rename_flag, p->incubate, p->autofeed, p->pet_id) )
 		{
-			Sql_ShowDebug(sql_handle);
-			return 0;
+			Sql_ShowDebug(handle);
+			return false;
 		}
 	}
 
 	if (charserv_config.save_log)
-		ShowInfo("Pet saved %d - %s.\n", pet_id, p->name);
-	return 1;
+		ShowInfo("Pet saved %d - %s.\n", p->pet_id, p->name);
+	return true;
 }
 
-int32 inter_pet_fromsql(int32 pet_id, struct s_pet* p)
+/// Runs in a thread
+/// If the pet does not exist, it is empty
+static bool inter_pet_fromsql( Sql* handle, int32 pet_id, struct s_pet* p )
 {
 	char* data;
 	size_t len;
@@ -71,29 +74,29 @@ int32 inter_pet_fromsql(int32 pet_id, struct s_pet* p)
 
 	//`pet` (`pet_id`, `class`,`name`,`account_id`,`char_id`,`level`,`egg_id`,`equip`,`intimate`,`hungry`,`rename_flag`,`incubate`,`autofeed`)
 
-	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `pet_id`, `class`,`name`,`account_id`,`char_id`,`level`,`egg_id`,`equip`,`intimate`,`hungry`,`rename_flag`,`incubate`,`autofeed` FROM `%s` WHERE `pet_id`='%d'", schema_config.pet_db, pet_id) )
+	if( SQL_ERROR == Sql_Query(handle, "SELECT `pet_id`, `class`,`name`,`account_id`,`char_id`,`level`,`egg_id`,`equip`,`intimate`,`hungry`,`rename_flag`,`incubate`,`autofeed` FROM `%s` WHERE `pet_id`='%d'", schema_config.pet_db, pet_id) )
 	{
-		Sql_ShowDebug(sql_handle);
-		return 0;
+		Sql_ShowDebug(handle);
+		return false;
 	}
 
-	if( SQL_SUCCESS == Sql_NextRow(sql_handle) )
+	if( SQL_SUCCESS == Sql_NextRow(handle) )
 	{
 		p->pet_id = pet_id;
-		Sql_GetData(sql_handle,  1, &data, nullptr); p->class_ = atoi(data);
-		Sql_GetData(sql_handle,  2, &data, &len); memcpy(p->name, data, zmin(len, NAME_LENGTH));
-		Sql_GetData(sql_handle,  3, &data, nullptr); p->account_id = atoi(data);
-		Sql_GetData(sql_handle,  4, &data, nullptr); p->char_id = atoi(data);
-		Sql_GetData(sql_handle,  5, &data, nullptr); p->level = atoi(data);
-		Sql_GetData(sql_handle,  6, &data, nullptr); p->egg_id = strtoul(data, nullptr, 10);
-		Sql_GetData(sql_handle,  7, &data, nullptr); p->equip = strtoul(data, nullptr, 10);
-		Sql_GetData(sql_handle,  8, &data, nullptr); p->intimate = atoi(data);
-		Sql_GetData(sql_handle,  9, &data, nullptr); p->hungry = atoi(data);
-		Sql_GetData(sql_handle, 10, &data, nullptr); p->rename_flag = atoi(data);
-		Sql_GetData(sql_handle, 11, &data, nullptr); p->incubate = atoi(data);
-		Sql_GetData(sql_handle, 12, &data, nullptr); p->autofeed = atoi(data) != 0;
+		Sql_GetData(handle,  1, &data, nullptr); p->class_ = atoi(data);
+		Sql_GetData(handle,  2, &data, &len); memcpy(p->name, data, zmin(len, NAME_LENGTH));
+		Sql_GetData(handle,  3, &data, nullptr); p->account_id = atoi(data);
+		Sql_GetData(handle,  4, &data, nullptr); p->char_id = atoi(data);
+		Sql_GetData(handle,  5, &data, nullptr); p->level = atoi(data);
+		Sql_GetData(handle,  6, &data, nullptr); p->egg_id = strtoul(data, nullptr, 10);
+		Sql_GetData(handle,  7, &data, nullptr); p->equip = strtoul(data, nullptr, 10);
+		Sql_GetData(handle,  8, &data, nullptr); p->intimate = atoi(data);
+		Sql_GetData(handle,  9, &data, nullptr); p->hungry = atoi(data);
+		Sql_GetData(handle, 10, &data, nullptr); p->rename_flag = atoi(data);
+		Sql_GetData(handle, 11, &data, nullptr); p->incubate = atoi(data);
+		Sql_GetData(handle, 12, &data, nullptr); p->autofeed = atoi(data) != 0;
 
-		Sql_FreeResult(sql_handle);
+		Sql_FreeResult(handle);
 
 		p->hungry = cap_value(p->hungry, 0, 100);
 		p->intimate = cap_value(p->intimate, 0, 1000);
@@ -101,30 +104,23 @@ int32 inter_pet_fromsql(int32 pet_id, struct s_pet* p)
 		if( charserv_config.save_log )
 			ShowInfo("Pet loaded (%d - %s).\n", pet_id, p->name);
 	}
-	return 0;
+	return true;
 }
 //----------------------------------------------
 
 int32 inter_pet_sql_init(void){
-	//memory alloc
-	pet_pt = (struct s_pet*)aCalloc(sizeof(struct s_pet), 1);
 	return 0;
 }
 void inter_pet_sql_final(void){
-	if (pet_pt) aFree(pet_pt);
 	return;
-}
-//----------------------------------
-int32 inter_pet_delete(int32 pet_id){
-	ShowInfo("delete pet request: %d...\n",pet_id);
-
-	if( SQL_ERROR == Sql_Query(sql_handle, "DELETE FROM `%s` WHERE `pet_id`='%d'", schema_config.pet_db, pet_id) )
-		Sql_ShowDebug(sql_handle);
-	return 0;
 }
 //------------------------------------------------------
 int32 mapif_pet_created(int32 fd, uint32 account_id, struct s_pet *p)
 {
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return 0;
+
 	WFIFOHEAD(fd, 12);
 	WFIFOW(fd, 0) = 0x3880;
 	WFIFOL(fd, 2) = account_id;
@@ -142,6 +138,10 @@ int32 mapif_pet_created(int32 fd, uint32 account_id, struct s_pet *p)
 }
 
 int32 mapif_pet_info(int32 fd, uint32 account_id, struct s_pet *p){
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return 0;
+
 	WFIFOHEAD(fd, sizeof(struct s_pet) + 9);
 	WFIFOW(fd, 0) =0x3881;
 	WFIFOW(fd, 2) =sizeof(struct s_pet) + 9;
@@ -154,6 +154,10 @@ int32 mapif_pet_info(int32 fd, uint32 account_id, struct s_pet *p){
 }
 
 int32 mapif_pet_noinfo(int32 fd, uint32 account_id){
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return 0;
+
 	WFIFOHEAD(fd, sizeof(struct s_pet) + 9);
 	WFIFOW(fd, 0) =0x3881;
 	WFIFOW(fd, 2) =sizeof(struct s_pet) + 9;
@@ -166,6 +170,10 @@ int32 mapif_pet_noinfo(int32 fd, uint32 account_id){
 }
 
 int32 mapif_save_pet_ack(int32 fd, uint32 account_id, int32 flag){
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return 0;
+
 	WFIFOHEAD(fd, 7);
 	WFIFOW(fd, 0) =0x3882;
 	WFIFOL(fd, 2) =account_id;
@@ -176,6 +184,10 @@ int32 mapif_save_pet_ack(int32 fd, uint32 account_id, int32 flag){
 }
 
 int32 mapif_delete_pet_ack(int32 fd, int32 flag){
+	// The map-server could be gone after a database thread was finished
+	if( !chmapif_is_connected( fd ) )
+		return 0;
+
 	WFIFOHEAD(fd, 3);
 	WFIFOW(fd, 0) =0x3883;
 	WFIFOB(fd, 2) =flag;
@@ -186,7 +198,8 @@ int32 mapif_delete_pet_ack(int32 fd, int32 flag){
 
 int32 mapif_create_pet(int32 fd, uint32 account_id, uint32 char_id, int16 pet_class, int16 pet_lv, t_itemid pet_egg_id, t_itemid pet_equip, int16 intimate, int16 hungry, char rename_flag, char incubate, char *pet_name)
 {
-	memset(pet_pt, 0, sizeof(struct s_pet));
+	std::shared_ptr<struct s_pet> pet_pt = std::make_shared<struct s_pet>();
+
 	safestrncpy(pet_pt->name, pet_name, NAME_LENGTH);
 	if(incubate == 1)
 		pet_pt->account_id = pet_pt->char_id = 0;
@@ -214,35 +227,39 @@ int32 mapif_create_pet(int32 fd, uint32 account_id, uint32 char_id, int16 pet_cl
 		pet_pt->intimate = 1000;
 
 	pet_pt->pet_id = -1; //Signal NEW pet.
-	if (inter_pet_tosql(pet_pt->pet_id,pet_pt)){
-		if( pet_pt->incubate ){
-			mapif_pet_created(fd, account_id, pet_pt);
+
+	char_save_run( account_id, [pet_pt]( Sql* handle ){
+		pet_pt->pet_id = -1;
+
+		return inter_pet_tosql( handle, pet_pt.get() );
+	}, [pet_pt, fd, account_id]( bool success ){
+		if( !success ){
+			mapif_pet_created(fd, account_id, nullptr);
+		}else if( pet_pt->incubate ){
+			mapif_pet_created(fd, account_id, pet_pt.get());
 		}else{
-			mapif_load_pet(fd, account_id, char_id, pet_pt->pet_id);
+			mapif_pet_info(fd, account_id, pet_pt.get());
 		}
-	}else	//Failed...
-		mapif_pet_created(fd, account_id, nullptr);
+	} );
 
 	return 0;
 }
 
 int32 mapif_load_pet(int32 fd, uint32 account_id, uint32 char_id, int32 pet_id){
-	memset(pet_pt, 0, sizeof(struct s_pet));
+	std::shared_ptr<struct s_pet> pet_pt = std::make_shared<struct s_pet>();
 
-	inter_pet_fromsql(pet_id, pet_pt);
-
-	if(pet_pt!=nullptr) {
-		if(pet_pt->incubate == 1) {
+	char_save_run( pet_id, [pet_pt, pet_id]( Sql* handle ){
+		return inter_pet_fromsql( handle, pet_id, pet_pt.get() );
+	}, [pet_pt, fd, account_id, char_id]( bool success ){
+		if(success && pet_pt->incubate == 1) {
 			pet_pt->account_id = pet_pt->char_id = 0;
-			mapif_pet_info(fd, account_id, pet_pt);
+			mapif_pet_info(fd, account_id, pet_pt.get());
 		}
-		else if(account_id == pet_pt->account_id && char_id == pet_pt->char_id)
-			mapif_pet_info(fd, account_id, pet_pt);
+		else if(success && account_id == pet_pt->account_id && char_id == pet_pt->char_id)
+			mapif_pet_info(fd, account_id, pet_pt.get());
 		else
 			mapif_pet_noinfo(fd, account_id);
-	}
-	else
-		mapif_pet_noinfo(fd, account_id);
+	} );
 
 	return 0;
 }
@@ -264,15 +281,31 @@ int32 mapif_save_pet(int32 fd, uint32 account_id, struct s_pet *data) {
 			data->intimate = 0;
 		else if(data->intimate > 1000)
 			data->intimate = 1000;
-		inter_pet_tosql(data->pet_id,data);
-		mapif_save_pet_ack(fd, account_id, 0);
+
+		// A pet can change its owner, so the order of its saves depends on its own id
+		char_save_run( data->pet_id, [pet = *data]( Sql* handle ) mutable {
+			return inter_pet_tosql( handle, &pet );
+		}, [fd, account_id]( bool success ){
+			mapif_save_pet_ack(fd, account_id, success ? 0 : 1);
+		} );
 	}
 
 	return 0;
 }
 
 int32 mapif_delete_pet(int32 fd, int32 pet_id){
-	mapif_delete_pet_ack(fd, inter_pet_delete(pet_id));
+	ShowInfo("delete pet request: %d...\n",pet_id);
+
+	char_save_run( pet_id, [pet_id]( Sql* handle ){
+		if( SQL_ERROR == Sql_Query( handle, "DELETE FROM `%s` WHERE `pet_id`='%d'", schema_config.pet_db, pet_id ) ){
+			Sql_ShowDebug( handle );
+			return false;
+		}
+
+		return true;
+	}, [fd]( bool success ){
+		mapif_delete_pet_ack( fd, success ? 0 : 1 );
+	} );
 
 	return 0;
 }

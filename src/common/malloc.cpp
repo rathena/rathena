@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <mutex>
 
 #include "core.hpp"
 #include "showmsg.hpp"
@@ -201,6 +202,9 @@ static struct block* block_malloc(uint16 hash);
 static void          block_free(struct block* p);
 static size_t        memmgr_usage_bytes;
 
+/// Protects all data of the memory manager, it is used by several threads
+static std::mutex    memmgr_mutex;
+
 #define block2unit(p, n) ((struct unit_head*)(&(p)->data[ p->unit_size * (n) ]))
 #define memmgr_assert(v) do { if(!(v)) { ShowError("Memory manager: assertion '" #v "' failed!\n"); } } while(0)
 
@@ -235,6 +239,8 @@ void* _mmalloc(size_t size, const char *file, int32 line, const char *func )
 		ShowError( "_mmalloc: Invalid allocation size %" PRIuPTR " bytes at %s:%d\n", size, file, line );
 		return nullptr;
 	}
+
+	std::lock_guard<std::mutex> lock( memmgr_mutex );
 
 	memmgr_usage_bytes += size;
 
@@ -378,6 +384,8 @@ void _mfree(void *ptr, const char *file, int32 line, const char *func )
 	if (ptr == nullptr)
 		return; 
 
+	std::lock_guard<std::mutex> lock( memmgr_mutex );
+
 	head = (struct unit_head *)((char *)ptr - sizeof(struct unit_head) + sizeof(long));
 	if(head->size == 0) {
 		/* area that is directly secured by malloc () */
@@ -519,6 +527,8 @@ static void block_free(struct block* p)
 
 size_t memmgr_usage (void)
 {
+	std::lock_guard<std::mutex> lock( memmgr_mutex );
+
 	return memmgr_usage_bytes / 1024;
 }
 
@@ -560,11 +570,12 @@ static void memmgr_log (char *buf)
 /// @return true if the memory is active
 bool memmgr_verify(void* ptr)
 {
-	struct block* block = block_first;
-	struct unit_head_large* large = unit_head_large_first;
-
 	if( ptr == nullptr )
 		return false;// never valid
+
+	std::lock_guard<std::mutex> lock( memmgr_mutex );
+	struct block* block = block_first;
+	struct unit_head_large* large = unit_head_large_first;
 
 	// search small blocks
 	while( block )

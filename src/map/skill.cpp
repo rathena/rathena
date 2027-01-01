@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <mutex>
 
 #include <common/cbasetypes.hpp>
 #include <common/ers.hpp>
@@ -45,6 +46,7 @@
 #include "script.hpp"
 #include "status.hpp"
 #include "unit.hpp"
+#include "unitdb.hpp"
 
 // Skill factory is compiled as separate translation units per job category
 // to reduce peak memory usage during compilation
@@ -57,7 +59,7 @@ using namespace rathena;
 struct eri *skill_timer_ers = nullptr; //For handling skill_timerskills [Skotlex]
 DBMap* bowling_db = nullptr; // int32 mob_id -> mob_data*
 
-DBMap* skillunit_db = nullptr; // int32 id -> skill_unit*
+static UnitDB<skill_unit> skillunit_db; // int32 id -> skill_unit*
 
 /**
  * Skill Unit Persistency during endack routes (mostly for songs see bugreport:4574)
@@ -97,7 +99,7 @@ int32 wallofthorn_unit_pos;
 
 struct s_skill_nounit_layout skill_nounit_layout[MAX_SKILL_UNIT_LAYOUT2];
 
-char dir_ka = -1; // Holds temporary direction to the target for SR_KNUCKLEARROW
+CORE_LOCAL char dir_ka = -1; // Holds temporary direction to the target for SR_KNUCKLEARROW
 
 //Early declaration
 bool skill_strip_equip(block_list *src, block_list *target, uint16 skill_id, uint16 skill_lv);
@@ -1199,7 +1201,7 @@ struct s_skill_unit_layout *skill_get_unit_layout(uint16 skill_id, uint16 skill_
  * [1] holds the id of the original target
  * [2] counts how many targets have been processed. counter is added in skill_area_sub if the foreach function flag is: flag&(SD_SPLASH|SD_PREAMBLE)
  */
-int32 skill_area_temp[8];
+CORE_LOCAL int32 skill_area_temp[8];
 
 /*==========================================
  * Add effect to skill when hit successfully target
@@ -4488,6 +4490,9 @@ int32 skill_castend_nodamage_id (block_list *src, block_list *bl, uint16 skill_i
 	case GD_EMERGENCYCALL:
 	case GD_ITEMEMERGENCYCALL:
 		{
+			// The members can be everywhere
+			cores_alone();
+
 			int8 dx[9] = {-1, 1, 0, 0,-1, 1,-1, 1, 0};
 			int8 dy[9] = { 0, 0, 1,-1, 1,-1,-1, 1, 0};
 			uint8 j = 0, calls = 0, called = 0;
@@ -7999,8 +8004,8 @@ int32 skill_check_condition_char_sub (block_list *bl, va_list ap)
  */
 int32 skill_check_pc_partner(map_session_data *sd, uint16 skill_id, uint16 *skill_lv, int32 range, int32 cast_flag)
 {
-	static int32 c=0;
-	static int32 p_sd[MAX_PARTY];
+	static CORE_LOCAL int32 c=0;
+	static CORE_LOCAL int32 p_sd[MAX_PARTY];
 	int32 i;
 	bool is_chorus = skill_get_inf2(skill_id, INF2_ISCHORUS);
 
@@ -11724,7 +11729,7 @@ skill_unit* skill_initunit(std::shared_ptr<s_skill_unit_group> group, int32 idx,
 	unit->limit = limit;
 
 	// Stores new skill unit
-	idb_put(skillunit_db, unit->id, unit);
+	skillunit_db.insert( unit->id, unit );
 	map_addiddb(unit);
 	if(map_addblock(unit))
 		return nullptr;
@@ -11831,7 +11836,7 @@ int32 skill_delunit(skill_unit* unit)
 	unit->group=nullptr;
 	map_delblock(unit); // don't free yet
 	map_deliddb(unit);
-	idb_remove(skillunit_db, unit->id);
+	skillunit_db.erase( unit->id );
 	if(--group->alive_count==0)
 		skill_delunitgroup(group);
 
@@ -11841,8 +11846,12 @@ int32 skill_delunit(skill_unit* unit)
 
 static std::unordered_map<int32, std::shared_ptr<s_skill_unit_group>> skillunit_group_db; /// Skill unit group DB. Key int32 group_id -> struct s_skill_unit_group*
 
+static CoreLock skillunit_group_lock;
+
 /// Returns the target s_skill_unit_group or nullptr if not found.
 std::shared_ptr<s_skill_unit_group> skill_id2group(int32 group_id) {
+	std::lock_guard<CoreLock> lock( skillunit_group_lock );
+
 	return util::umap_find(skillunit_group_db, group_id);
 }
 
@@ -11854,6 +11863,9 @@ static int32 skill_unit_group_newid = MAX_SKILL; /// Skill Unit Group ID
  */
 static int32 skill_get_new_group_id(void)
 {
+	static CoreLock id_lock;
+	std::lock_guard<CoreLock> lock( id_lock );
+
 	if( skill_unit_group_newid >= MAX_SKILL && skill_id2group(skill_unit_group_newid) == nullptr )
 		return skill_unit_group_newid++;// available
 	{// find next id
@@ -11919,7 +11931,11 @@ std::shared_ptr<s_skill_unit_group> skill_initunitgroup(block_list* src, int32 c
 	ud->skillunits.push_back(group);
 
 	// Stores this new group
-	skillunit_group_db.insert({ group->group_id, group });
+	{
+		std::lock_guard<CoreLock> lock( skillunit_group_lock );
+
+		skillunit_group_db.insert({ group->group_id, group });
+	}
 
 	return group;
 }
@@ -12078,7 +12094,15 @@ int32 skill_delunitgroup_(std::shared_ptr<s_skill_unit_group> group, const char*
 
 	link_group_id = group->link_group_id;
 
-	if (skillunit_group_db.erase(group->group_id) != 1)
+	bool erased;
+
+	{
+		std::lock_guard<CoreLock> lock( skillunit_group_lock );
+
+		erased = skillunit_group_db.erase( group->group_id ) > 0;
+	}
+
+	if( !erased )
 		ShowError("skill_delunitgroup: Group not found! (src_id: %d skill_id: %d)\n", group->src_id, group->skill_id);
 
 	util::vector_erase_if_exists(ud->skillunits, group);
@@ -12195,13 +12219,10 @@ int32 skill_unit_timer_sub_onplace(block_list* bl, va_list ap)
 }
 
 /**
- * @see DBApply
  * Sub function of skill_unit_timer for executing each skill unit from skillunit_db
  */
-static int32 skill_unit_timer_sub(DBKey key, DBData *data, va_list ap)
+static int32 skill_unit_timer_sub( skill_unit* unit, t_tick tick )
 {
-	skill_unit* unit = (skill_unit*)db_data2ptr(data);
-	t_tick tick = va_arg(ap,t_tick);
 	bool dissonance;
 	block_list* bl = unit;
 
@@ -12486,13 +12507,18 @@ static int32 skill_unit_timer_sub(DBKey key, DBData *data, va_list ap)
  * Executes on all skill units every SKILLUNITTIMER_INTERVAL miliseconds.
  *------------------------------------------*/
 TIMER_FUNC(skill_unit_timer){
-	FreeBlockLock freeLock;
+	skillunit_db.for_each_core( []( const skill_unit* unit ){
+		return map_group( unit->m );
+	}, [tick]( skill_unit* unit ){
+		FreeBlockLock freeLock;
 
-	skillunit_db->foreach(skillunit_db, skill_unit_timer_sub, tick);
+		skill_unit_timer_sub( unit, tick );
+		return true;
+	} );
 	return 0;
 }
 
-static std::vector<int16> skill_unit_cell; // Temporary storage for tracking skill unit skill IDs as players move in/out of them
+static CORE_LOCAL std::vector<int16> skill_unit_cell; // Temporary storage for tracking skill unit skill IDs as players move in/out of them
 
 /*==========================================
  * flag :
@@ -16313,7 +16339,6 @@ void do_init_skill(void)
 {
 	skill_readdb();
 
-	skillunit_db = idb_alloc(DB_OPT_BASE);
 	skillusave_db = idb_alloc(DB_OPT_RELEASE_DATA);
 	bowling_db = idb_alloc(DB_OPT_BASE);
 	skill_timer_ers  = ers_new(sizeof(struct skill_timerskill),"skill.cpp::skill_timer_ers",ERS_CACHE_OPTIONS);
@@ -16321,11 +16346,11 @@ void do_init_skill(void)
 	ers_chunk_size(skill_timer_ers, 150);
 
 	add_timer_func_list(skill_unit_timer,"skill_unit_timer");
-	add_timer_func_list(skill_castend_id,"skill_castend_id");
-	add_timer_func_list(skill_castend_pos,"skill_castend_pos");
-	add_timer_func_list(skill_timerskill,"skill_timerskill");
-	add_timer_func_list(skill_blockpc_end, "skill_blockpc_end");
-	add_timer_func_list(skill_keep_using, "skill_keep_using");
+	add_timer_unit_func(skill_castend_id,"skill_castend_id");
+	add_timer_unit_func(skill_castend_pos,"skill_castend_pos");
+	add_timer_unit_func(skill_timerskill,"skill_timerskill");
+	add_timer_unit_func(skill_blockpc_end, "skill_blockpc_end");
+	add_timer_unit_func(skill_keep_using, "skill_keep_using");
 
 	add_timer_interval(gettick()+SKILLUNITTIMER_INTERVAL,skill_unit_timer,0,0,SKILLUNITTIMER_INTERVAL);
 }
@@ -16338,7 +16363,7 @@ void do_final_skill(void)
 	reading_spellbook_db.clear();
 	skill_arrow_db.clear();
 
-	db_destroy(skillunit_db);
+	skillunit_db.clear();
 	db_destroy(skillusave_db);
 	db_destroy(bowling_db);
 	ers_destroy(skill_timer_ers);

@@ -47,7 +47,7 @@ enum e_regen {
 	RGN_SSP  = 0x08,
 };
 
-static struct status_data dummy_status;
+static CORE_LOCAL struct status_data dummy_status;
 
 /// Delayed Status Structure
 struct s_delay_status {
@@ -66,11 +66,11 @@ int32 delay_status_index = 0;
 // delay_status : delay_status_index -> data
 std::unordered_map<int32, std::shared_ptr<s_delay_status>> delay_status;
 
-int16 current_equip_item_index; /// Contains inventory index of an equipped item. To pass it into the EQUP_SCRIPT [Lupus]
-uint32 current_equip_combo_pos; /// For combo items we need to save the position of all involved items here
-int32 current_equip_card_id; /// To prevent card-stacking (from jA) [Skotlex]
+CORE_LOCAL int16 current_equip_item_index; /// Contains inventory index of an equipped item. To pass it into the EQUP_SCRIPT [Lupus]
+CORE_LOCAL uint32 current_equip_combo_pos; /// For combo items we need to save the position of all involved items here
+CORE_LOCAL int32 current_equip_card_id; /// To prevent card-stacking (from jA) [Skotlex]
 // We need it for new cards 15 Feb 2005, to check if the combo cards are insrerted into the CURRENT weapon only to avoid cards exploits
-int16 current_equip_opt_index; /// Contains random option index of an equipped item. [Secret]
+CORE_LOCAL int16 current_equip_opt_index; /// Contains random option index of an equipped item. [Secret]
 
 uint16 SCDisabled[SC_MAX]; ///< List of disabled SC on map zones. [Cydh]
 
@@ -3753,7 +3753,7 @@ bool status_calc_cart_weight(map_session_data *sd, enum e_status_calc_weight_opt
  */
 int32 status_calc_pc_sub(map_session_data* sd, uint8 opt)
 {
-	static int32 calculating = 0; ///< Check for recursive call preemption. [Skotlex]
+	static CORE_LOCAL int32 calculating = 0; ///< Check for recursive call preemption. [Skotlex]
 	struct status_data *base_status; ///< Pointer to the player's base status
 	status_change *sc = &sd->sc;
 	struct s_skill b_skill[MAX_SKILL]; ///< Previous skill tree
@@ -10292,6 +10292,8 @@ bool status_change_start(block_list* src, block_list* bl, sc_type type, int32 ra
 #endif
 	entry->flag = flag;
 
+	cores_alone();
+
 	int32 index = delay_status_index++;
 	delay_status.insert({ index, entry });
 
@@ -15652,7 +15654,7 @@ static int32 status_natural_heal(block_list* bl, va_list args)
 static TIMER_FUNC(status_natural_heal_timer){
 	natural_heal_diff_tick = DIFF_TICK(tick,natural_heal_prev_tick);
 	natural_heal_prev_tick = tick;
-	map_foreachregen(status_natural_heal);
+	map_foreachregen_core(status_natural_heal);
 	return 0;
 }
 
@@ -16488,9 +16490,9 @@ void do_init_status(void) {
 
 	add_timer_func_list(status_change_start_timer, "status_change_start_timer");
 
-	add_timer_func_list(status_change_timer,"status_change_timer");
+	add_timer_unit_func(status_change_timer,"status_change_timer");
 	add_timer_func_list(status_natural_heal_timer,"status_natural_heal_timer");
-	add_timer_func_list(status_clear_lastEffect_timer, "status_clear_lastEffect_timer");
+	add_timer_unit_func(status_clear_lastEffect_timer, "status_clear_lastEffect_timer");
 	initDummyData();
 	status_readdb();
 	natural_heal_prev_tick = gettick();

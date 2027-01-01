@@ -11973,6 +11973,9 @@ bool is_atcommand(const int32 fd, map_session_data* sd, const char* message, int
 	if ( *message != atcommand_symbol && *message != charcommand_symbol )
 		return false;
 
+	// A command can do everything everywhere
+	cores_alone();
+
 	// type value 0|2 = script|console invoked: bypass restrictions
 	if ( type == 1 || type == 3) {
 		//Commands are disabled on maps flagged as 'nocommand'

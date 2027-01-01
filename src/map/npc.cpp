@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <map>
+#include <mutex>
 #include <vector>
 
 #include <common/cbasetypes.hpp>
@@ -70,6 +71,9 @@ TIMER_FUNC(npc_dynamicnpc_removal_timer);
 /// Returns a new npc id that isn't being used in id_db.
 /// Fatal error if nothing is available.
 int32 npc_get_new_npc_id(void) {
+	static CoreLock id_lock;
+	std::lock_guard<CoreLock> lock( id_lock );
+
 	if( npc_id >= START_NPC_NUM && !map_blid_exists(npc_id) )
 		return npc_id++;// available
 	else {// find next id

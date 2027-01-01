@@ -60,6 +60,13 @@ t_tick addtick_timer(int32 tid, t_tick tick);
 t_tick settick_timer(int32 tid, t_tick tick);
 
 int32 add_timer_func_list(TimerFunc func, const char* name);
+const char* search_timer_func_list(TimerFunc func);
+
+/// Sets the name of a timer function whose id is a unit. If the server uses several cores, these timers run on the core of the
+/// unit, at the same time as those of the other cores. All other timers run alone in the main thread.
+void add_timer_unit_func( TimerFunc func, const char* name );
+/// Returns the group (see cores.hpp) of a unit or -1, set by the map-server
+extern int32 (*timer_group_func)( int32 id );
 
 unsigned long get_uptime(void);
 
@@ -69,6 +76,17 @@ void split_time(int32 time, int32* year, int32* month, int32* day, int32* hour, 
 double solve_time(char* modif_p);
 
 t_tick do_timer(t_tick tick);
+
+// What the timers did, for the loop metric (see core.cpp). Only counted while enabled is set.
+struct s_timer_metric{
+	bool enabled;
+	uint32 run; ///< Timers executed since the start
+	t_tick slowest_time; ///< Longest timer of the current do_timer call in ms
+	TimerFunc slowest; ///< Function of this timer
+};
+extern struct s_timer_metric timer_metric;
+size_t timer_count( void );
+
 void timer_init(void);
 void timer_final(void);
 

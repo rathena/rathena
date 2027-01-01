@@ -18,11 +18,18 @@
 #endif
 
 #include "cbasetypes.hpp"
+#include "cores.hpp"
+#include "recvthread.hpp"
 #include "malloc.hpp"
 #include "timer.hpp" // t_tick
 
 #ifndef MAXCONN
-	#define MAXCONN FD_SETSIZE
+	#ifdef SOCKET_EPOLL
+		// epoll is not limited to FD_SETSIZE, which is 1024 on Linux
+		#define MAXCONN 4096
+	#else
+		#define MAXCONN FD_SETSIZE
+	#endif
 #endif
 
 #define FIFOSIZE_SERVERLINK 256*1024
@@ -30,6 +37,9 @@
 // socket I/O macros
 #define WFIFOHEAD( fd, size ) \
 	do{ \
+		if( cores_on ){ \
+			socket_check_core( fd ); \
+		} \
 		if( ( fd ) && session[( fd )]->wdata_size + ( size ) > session[( fd )]->max_wdata ){ \
 			_realloc_writefifo( ( fd ), ( size ), ALC_MARK ); \
 		} \
@@ -138,10 +148,28 @@ int32 make_connection(uint32 ip, uint16 port, bool silent, int32 timeout);
 int32 _realloc_fifo( int32 fd, uint32 rfifo_size, uint32 wfifo_size, const char* file, int32 line, const char* func );
 int32 _realloc_writefifo( int32 fd, size_t addition, const char* file, int32 line, const char* func );
 int32 WFIFOSET(int32 fd, size_t len);
+
+/// Returns the group (see cores.hpp) that the connection belongs to, -1 if only the main thread can use it. Set by the map-server.
+extern int32 (*socket_group_func)( int32 fd );
+/// Makes the core wait until it is alone, if the connection does not belong to it.
+void socket_check_core( int32 fd );
 int32 RFIFOSKIP(int32 fd, size_t len);
 
 int32 do_sockets(t_tick next);
 void do_close(int32 fd);
+// Settings of the loop metric (see core.cpp)
+extern int32 loop_metric_interval;
+extern int32 loop_metric_slow;
+// Time the last do_sockets call has waited for data in ms, only measured with the loop metric
+extern t_tick socket_wait_time;
+
+struct s_socket_metric{
+	int32 sessions; ///< Open connections
+	size_t queued; ///< Unsent bytes of all connections
+	size_t queued_max; ///< Unsent bytes of the connection that has the most
+};
+struct s_socket_metric socket_metric( void );
+
 void socket_init(void);
 void socket_final(void);
 
@@ -150,6 +178,8 @@ extern void flush_fifos(void);
 extern void set_nonblocking(int32 fd, unsigned long yes);
 
 void set_defaultparse(ParseFunc defaultparse);
+/// Sets the function that checks the packets of the clients in the receive thread. It is not used without this thread.
+void set_recv_filter( recv_filter_func filter );
 
 
 /// Server operation request
@@ -201,7 +231,7 @@ void send_shortlist_do_sends();
 
 // Reuseable global packet buffer to prevent too many allocations
 // Take socket.cpp::socket_max_client_packet into consideration
-extern int8 packet_buffer[UINT16_MAX];
+extern CORE_LOCAL int8 packet_buffer[UINT16_MAX];
 
 template <typename P>
 bool socket_send( int32 fd, P& packet ){

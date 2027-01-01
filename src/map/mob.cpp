@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <map>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -82,6 +83,8 @@ std::unordered_map<int32, std::shared_ptr<s_mob_skill_db>> mob_skill_db; /// Mon
 
 std::unordered_map<uint32, std::shared_ptr<s_item_drop_list>> mob_delayed_drops;
 std::unordered_map<uint32, std::shared_ptr<s_item_drop_list>> mob_looted_drops;
+/// Protects both lists while monsters die on several cores. The items are dropped by the main thread.
+static CoreLock mob_drops_lock;
 MobSummonDatabase mob_summon_db;
 MobChatDatabase mob_chat_db;
 MapDropDatabase map_drop_db;
@@ -2458,7 +2461,7 @@ static int32 mob_ai_sub_lazy(mob_data *md, va_list args)
  * Negligent processing for mob outside PC field of view   (interval timer function)
  *------------------------------------------*/
 static TIMER_FUNC(mob_ai_lazy){
-	map_foreachmob(mob_ai_sub_lazy,tick);
+	map_foreachmob_core(mob_ai_sub_lazy,tick);
 	return 0;
 }
 
@@ -2468,9 +2471,9 @@ static TIMER_FUNC(mob_ai_lazy){
 static TIMER_FUNC(mob_ai_hard){
 
 	if (battle_config.mob_ai&0x20)
-		map_foreachmob(mob_ai_sub_lazy,tick);
+		map_foreachmob_core(mob_ai_sub_lazy,tick);
 	else
-		map_foreachpc(mob_ai_sub_foreachclient,tick);
+		map_foreachpc_core(mob_ai_sub_foreachclient,tick);
 
 	return 0;
 }
@@ -3423,14 +3426,22 @@ int32 mob_dead(mob_data *md, block_list *src, int32 type)
 
 		// There are drop items.
 		if (!dlist->items.empty() || !lootlist->items.empty()) {
-			mob_delayed_drops[md->id] = dlist;
-			mob_looted_drops[md->id] = lootlist;
+			{
+				std::lock_guard<CoreLock> lock( mob_drops_lock );
+
+				mob_delayed_drops[md->id] = dlist;
+				mob_looted_drops[md->id] = lootlist;
+			}
 			add_timer(tick + (!battle_config.delay_battle_damage ? 500 : 0), mob_delay_item_drop, md->id, 0);
 		}
 	}
 	// Loot MUST drop!
 	else if (!lootlist->items.empty()) {
-		mob_looted_drops[md->id] = lootlist;
+		{
+			std::lock_guard<CoreLock> lock( mob_drops_lock );
+
+			mob_looted_drops[md->id] = lootlist;
+		}
 		add_timer(tick + (!battle_config.delay_battle_damage ? 500 : 0), mob_delay_item_drop, md->id, 0);
 	}
 
@@ -7350,16 +7361,16 @@ void mob_clear_spawninfo()
 void do_init_mob(void){
 	mob_db_load(false);
 
-	add_timer_func_list(mob_delayspawn,"mob_delayspawn");
+	add_timer_unit_func(mob_delayspawn,"mob_delayspawn");
 	add_timer_func_list(mob_delay_item_drop,"mob_delay_item_drop");
 	add_timer_func_list(mob_ai_hard,"mob_ai_hard");
 	add_timer_func_list(mob_ai_lazy,"mob_ai_lazy");
-	add_timer_func_list(mob_timer_delete,"mob_timer_delete");
+	add_timer_unit_func(mob_timer_delete,"mob_timer_delete");
 	add_timer_func_list(mob_spawn_guardian_sub,"mob_spawn_guardian_sub");
-	add_timer_func_list(mob_respawn,"mob_respawn");
+	add_timer_unit_func(mob_respawn,"mob_respawn");
 	add_timer_func_list(mvptomb_delayspawn,"mvptomb_delayspawn");
-	add_timer_func_list(mob_attacked, "mob_attacked");
-	add_timer_func_list(mob_norm_attacked, "mob_norm_attacked");
+	add_timer_unit_func(mob_attacked, "mob_attacked");
+	add_timer_unit_func(mob_norm_attacked, "mob_norm_attacked");
 	add_timer_interval(gettick()+MIN_MOBTHINKTIME,mob_ai_hard,0,0,MIN_MOBTHINKTIME);
 	add_timer_interval(gettick()+MIN_MOBTHINKTIME*10,mob_ai_lazy,0,0,MIN_MOBTHINKTIME*10);
 }

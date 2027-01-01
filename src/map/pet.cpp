@@ -1899,7 +1899,7 @@ static int32 pet_ai_sub_foreachclient(map_session_data *sd,va_list ap)
  * @return 0
  */
 static TIMER_FUNC(pet_ai_hard){
-	map_foreachpc(pet_ai_sub_foreachclient,tick);
+	map_foreachpc_core(pet_ai_sub_foreachclient,tick);
 
 	return 0;
 }
@@ -2013,6 +2013,8 @@ void pet_lootitem_drop( pet_data& pd, map_session_data* sd ){
 	pd.ud.canact_tick = gettick()+10000;	//prevent picked up during 10*1000ms
 
 	if( !dlist->items.empty() ){
+		cores_alone();
+
 		pet_delayed_drops[pd.id] = dlist;
 
 		add_timer( gettick() + 500, pet_delay_item_drop, pd.id, 0 );
@@ -2480,14 +2482,14 @@ void do_init_pet(void)
 {
 	pet_db.load();
 
-	add_timer_func_list(pet_hungry,"pet_hungry");
+	add_timer_unit_func(pet_hungry,"pet_hungry");
 	add_timer_func_list(pet_ai_hard,"pet_ai_hard");
-	add_timer_func_list(pet_skill_bonus_timer,"pet_skill_bonus_timer"); // [Valaris]
+	add_timer_unit_func(pet_skill_bonus_timer,"pet_skill_bonus_timer"); // [Valaris]
 	add_timer_func_list(pet_delay_item_drop,"pet_delay_item_drop");
-	add_timer_func_list(pet_skill_support_timer, "pet_skill_support_timer"); // [Skotlex]
-	add_timer_func_list(pet_recovery_timer,"pet_recovery_timer"); // [Valaris]
-	add_timer_func_list(pet_heal_timer,"pet_heal_timer"); // [Valaris]
-	add_timer_func_list(pet_endautobonus, "pet_endautobonus");
+	add_timer_unit_func(pet_skill_support_timer, "pet_skill_support_timer"); // [Skotlex]
+	add_timer_unit_func(pet_recovery_timer,"pet_recovery_timer"); // [Valaris]
+	add_timer_unit_func(pet_heal_timer,"pet_heal_timer"); // [Valaris]
+	add_timer_unit_func(pet_endautobonus, "pet_endautobonus");
 	add_timer_interval(gettick()+MIN_PETTHINKTIME,pet_ai_hard,0,0,MIN_PETTHINKTIME);
 }
 

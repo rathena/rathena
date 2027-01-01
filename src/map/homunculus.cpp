@@ -2050,7 +2050,7 @@ void do_init_homunculus(void){
 	homun_exp_db.load();
 
 	// Add homunc timer function to timer func list [Toms]
-	add_timer_func_list(hom_hungry, "hom_hungry");
+	add_timer_unit_func(hom_hungry, "hom_hungry");
 
 	//Stock view data for homuncs
 	memset(&hom_viewdb, 0, sizeof(hom_viewdb));

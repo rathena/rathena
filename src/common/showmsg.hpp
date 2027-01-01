@@ -4,6 +4,8 @@
 #ifndef SHOWMSG_HPP
 #define SHOWMSG_HPP
 
+#include <string>
+
 #include <libconfig.h>
 
 #include <common/cbasetypes.hpp>
@@ -86,6 +88,20 @@ enum msg_type {
 	MSG_ERROR,
 	MSG_FATALERROR
 };
+
+/// Where a message is written to
+enum showmsg_target {
+	SHOWMSG_STDOUT,
+	SHOWMSG_STDERR,
+	SHOWMSG_LOGFILE
+};
+
+/// Hands all messages over to a function instead of the console
+/// @param writer: Returns false if it can not take the message, then it is written directly
+/// @param flush: Waits until all messages are written
+void showmsg_set_writer( bool (*writer)( showmsg_target target, const std::string& text ), void (*flush)() );
+/// Writes a finished message
+void showmsg_write( showmsg_target target, const std::string& text );
 
 extern void ClearScreen(void);
 extern int32 _vShowMessage(enum msg_type flag, const char *string, va_list ap);

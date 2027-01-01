@@ -4,6 +4,8 @@
 #ifndef CORE_HPP
 #define CORE_HPP
 
+#include <atomic>
+
 #include <string>
 #include <vector>
 
@@ -58,7 +60,8 @@ enum class e_core_type{
 
 class Core{
 private:
-	e_core_status m_status;
+	std::atomic<e_core_status> m_status;
+	std::atomic<bool> m_shutdown_requested;
 	e_core_type m_type;
 	bool m_run_once;
 	bool m_crashed;
@@ -76,6 +79,7 @@ public:
 		this->m_status = e_core_status::NOT_STARTED;
 		this->m_run_once = false;
 		this->m_crashed = false;
+		this->m_shutdown_requested = false;
 		this->m_type = type;
 	}
 
@@ -86,6 +90,8 @@ public:
 	void set_run_once( bool run_once );
 	void signal_crash();
 	void signal_shutdown();
+	/// Can be called by a signal handler. The main loop calls handle_shutdown afterwards.
+	void request_shutdown();
 	int32 start( int32 argc, char* argv[] );
 };
 }

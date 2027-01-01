@@ -11,8 +11,7 @@
 
 #include "cbasetypes.hpp"
 
-inline std::random_device device;
-inline std::mt19937 generator = std::mt19937(device());
+inline thread_local std::mt19937 generator = std::mt19937( std::random_device{}() );
 
 int32 rnd(void);// [0, SINT32_MAX]
 

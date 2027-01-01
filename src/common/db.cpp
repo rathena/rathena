@@ -74,6 +74,7 @@
 #include <cstdlib>
 
 #include "cbasetypes.hpp"
+#include "cores.hpp"
 #include "ers.hpp"
 #include "malloc.hpp"
 #include "mmo.hpp"
@@ -1493,6 +1494,7 @@ static DBIterator* db_obj_iterator(DBMap* self)
 	DBIterator_impl* it;
 
 	DB_COUNTSTAT(db_iterator);
+	cores_alone();
 	it = ers_alloc(db_iterator_ers, struct DBIterator_impl);
 	/* Interface of the iterator **/
 	it->vtable.first   = dbit_obj_first;
@@ -1531,7 +1533,10 @@ static bool db_obj_exists(DBMap* self, DBKey key)
 		return false; // nullpo candidate
 	}
 
-	if (db->cache && db->cmp(key, db->cache->key, db->maxlen) == 0) {
+	// Several cores can read at the same time, so they can not change anything here. Changes are only made by a core that is alone.
+	const bool read_only = cores_on;
+
+	if (!read_only && db->cache && db->cmp(key, db->cache->key, db->maxlen) == 0) {
 #if defined(DEBUG)
 		if (db->cache->deleted) {
 			ShowDebug("db_exists: Cache contains a deleted node. Please report this!!!\n");
@@ -1541,13 +1546,17 @@ static bool db_obj_exists(DBMap* self, DBKey key)
 		return true; // cache hit
 	}
 
-	db_free_lock(db);
+	if( !read_only ){
+		db_free_lock(db);
+	}
 	node = db->ht[db->hash(key, db->maxlen)%HASH_SIZE];
 	while (node) {
 		int32 c = db->cmp(key, node->key, db->maxlen);
 		if (c == 0) {
 			if (!(node->deleted)) {
-				db->cache = node;
+				if( !read_only ){
+					db->cache = node;
+				}
 				found = true;
 			}
 			break;
@@ -1557,7 +1566,9 @@ static bool db_obj_exists(DBMap* self, DBKey key)
 		else
 			node = node->right;
 	}
-	db_free_unlock(db);
+	if( !read_only ){
+		db_free_unlock(db);
+	}
 	return found;
 }
 
@@ -1582,7 +1593,10 @@ static DBData* db_obj_get(DBMap* self, DBKey key)
 		return nullptr; // nullpo candidate
 	}
 
-	if (db->cache && db->cmp(key, db->cache->key, db->maxlen) == 0) {
+	// Several cores can read at the same time, so they can not change anything here. Changes are only made by a core that is alone.
+	const bool read_only = cores_on;
+
+	if (!read_only && db->cache && db->cmp(key, db->cache->key, db->maxlen) == 0) {
 #if defined(DEBUG)
 		if (db->cache->deleted) {
 			ShowDebug("db_get: Cache contains a deleted node. Please report this!!!\n");
@@ -1592,14 +1606,18 @@ static DBData* db_obj_get(DBMap* self, DBKey key)
 		return &db->cache->data; // cache hit
 	}
 
-	db_free_lock(db);
+	if( !read_only ){
+		db_free_lock(db);
+	}
 	node = db->ht[db->hash(key, db->maxlen)%HASH_SIZE];
 	while (node) {
 		int32 c = db->cmp(key, node->key, db->maxlen);
 		if (c == 0) {
 			if (!(node->deleted)) {
 				data = &node->data;
-				db->cache = node;
+				if( !read_only ){
+					db->cache = node;
+				}
 			}
 			break;
 		}
@@ -1608,7 +1626,9 @@ static DBData* db_obj_get(DBMap* self, DBKey key)
 		else
 			node = node->right;
 	}
-	db_free_unlock(db);
+	if( !read_only ){
+		db_free_unlock(db);
+	}
 	return data;
 }
 
@@ -1637,6 +1657,7 @@ static uint32 db_obj_vgetall(DBMap* self, DBData **buf, uint32 max, DBMatcher ma
 	uint32 ret = 0;
 
 	DB_COUNTSTAT(db_vgetall);
+	cores_alone();
 	if (db == nullptr) return 0; // nullpo candidate
 	if (match == nullptr) return 0; // nullpo candidate
 
@@ -1736,6 +1757,7 @@ static DBData* db_obj_vensure(DBMap* self, DBKey key, DBCreateData create, va_li
 	DBData *data = nullptr;
 
 	DB_COUNTSTAT(db_vensure);
+	cores_alone();
 	if (db == nullptr) return nullptr; // nullpo candidate
 	if (create == nullptr) {
 		ShowError("db_ensure: Create function is nullptr for db allocated at %s:%d\n",db->alloc_file, db->alloc_line);
@@ -1864,6 +1886,7 @@ static int32 db_obj_put(DBMap* self, DBKey key, DBData data, DBData *out_data)
 	uint32 hash;
 
 	DB_COUNTSTAT(db_put);
+	cores_alone();
 	if (db == nullptr) return 0; // nullpo candidate
 	if (db->global_lock) {
 		ShowError("db_put: Database is being destroyed, aborting entry insertion.\n"
@@ -1968,6 +1991,7 @@ static int32 db_obj_remove(DBMap* self, DBKey key, DBData *out_data)
 	int32 retval = 0;
 
 	DB_COUNTSTAT(db_remove);
+	cores_alone();
 	if (db == nullptr) return 0; // nullpo candidate
 	if (db->global_lock) {
 		ShowError("db_remove: Database is being destroyed. Aborting entry deletion.\n"
@@ -2024,6 +2048,7 @@ static int32 db_obj_vforeach(DBMap* self, DBApply func, va_list args)
 	DBNode *parent;
 
 	DB_COUNTSTAT(db_vforeach);
+	cores_alone();
 	if (db == nullptr) return 0; // nullpo candidate
 	if (func == nullptr) {
 		ShowError("db_foreach: Passed function is nullptr for db allocated at %s:%d\n",db->alloc_file, db->alloc_line);
@@ -2110,6 +2135,7 @@ static int32 db_obj_vclear(DBMap* self, DBApply func, va_list args)
 	DBNode *parent;
 
 	DB_COUNTSTAT(db_vclear);
+	cores_alone();
 	if (db == nullptr) return 0; // nullpo candidate
 
 	db_free_lock(db);
@@ -2208,6 +2234,7 @@ static int32 db_obj_vdestroy(DBMap* self, DBApply func, va_list args)
 	int32 sum;
 
 	DB_COUNTSTAT(db_vdestroy);
+	cores_alone();
 	if (db == nullptr) return 0; // nullpo candidate
 	if (db->global_lock) {
 		ShowError("db_vdestroy: Database is already locked for destruction. Aborting second database destruction.\n"
@@ -2288,9 +2315,8 @@ static uint32 db_obj_size(DBMap* self)
 	DB_COUNTSTAT(db_size);
 	if (db == nullptr) return 0; // nullpo candidate
 
-	db_free_lock(db);
+	// Nothing is removed here, so this needs no free lock and several cores can do it at once
 	item_count = db->item_count;
-	db_free_unlock(db);
 
 	return item_count;
 }
@@ -2311,9 +2337,8 @@ static DBType db_obj_type(DBMap* self)
 	DB_COUNTSTAT(db_type);
 	if (db == nullptr) return (DBType)-1; // nullpo candidate - TODO what should this return?
 
-	db_free_lock(db);
+	// Nothing is removed here, so this needs no free lock and several cores can do it at once
 	type = db->type;
-	db_free_unlock(db);
 
 	return type;
 }
@@ -2334,9 +2359,8 @@ static DBOptions db_obj_options(DBMap* self)
 	DB_COUNTSTAT(db_options);
 	if (db == nullptr) return DB_OPT_BASE; // nullpo candidate - TODO what should this return?
 
-	db_free_lock(db);
+	// Nothing is removed here, so this needs no free lock and several cores can do it at once
 	options = db->options;
-	db_free_unlock(db);
 
 	return options;
 }
@@ -2526,6 +2550,7 @@ DBMap* db_alloc(const char *file, const char *func, int32 line, DBType type, DBO
 
 #ifdef DB_ENABLE_STATS
 	DB_COUNTSTAT(db_alloc);
+	cores_alone();
 	switch (type) {
 		case DB_INT: DB_COUNTSTAT(db_int_alloc); break;
 		case DB_UINT: DB_COUNTSTAT(db_uint_alloc); break;

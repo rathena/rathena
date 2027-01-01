@@ -1354,7 +1354,8 @@ Optional Features:
   --enable-manager=ARG    memory managers: no, builtin, memwatch, dmalloc,
                           gcollect, bcheck (defaults to builtin)
   --enable-packetver=ARG  Sets the PACKETVER define. (see src/common/mmo.hpp)
-  --enable-epoll          use epoll(4) on Linux
+  --disable-epoll         do not use epoll(4) on Linux (enabled by default,
+                          select is used otherwise)
   --enable-debug[=ARG]    Compiles extra debug code. (disabled by default)
                           (available options: yes, no, gdb)
   --enable-prere[=ARG]    Compiles serv in prere mode. (disabled by default)
@@ -3266,7 +3267,7 @@ fi
 if test "${enable_epoll+set}" = set; then :
   enableval=$enable_epoll; enable_epoll=$enableval
 else
-  enable_epoll=no
+  enable_epoll=auto
 
 fi
 

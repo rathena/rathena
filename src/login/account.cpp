@@ -6,12 +6,16 @@
 #include <algorithm> //min / max
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <memory>
+#include <vector>
 
 #include <common/malloc.hpp>
 #include <common/mmo.hpp>
 #include <common/showmsg.hpp>
 #include <common/socket.hpp>
 #include <common/sql.hpp>
+#include <common/sqlthreads.hpp>
 #include <common/strlib.hpp>
 
 #include "login.hpp" // login_config
@@ -68,8 +72,73 @@ bool account_db_sql_enable_monitor_vip( AccountDB* self, const uint32 account_id
 bool account_db_sql_disable_monitor_vip( AccountDB* self, const uint32 account_id );
 #endif
 
-static bool mmo_auth_fromsql(AccountDB_SQL* db, struct mmo_account* acc, uint32 account_id);
+static bool mmo_auth_fromsql(AccountDB_SQL* db, Sql* sql_handle, struct mmo_account* acc, uint32 account_id);
+static bool mmo_auth_fromsql(AccountDB_SQL* db, Sql* sql_handle, struct mmo_account* acc, const char* userid);
+static bool account_refresh_token(AccountDB_SQL* db, Sql* sql_handle, struct mmo_account* acc);
 static bool mmo_auth_tosql(AccountDB_SQL* db, const struct mmo_account* acc, bool is_new, bool refresh_token);
+
+// Threads for the accounts, nullptr if the main loop does it
+static std::unique_ptr<SqlThreads> account_threads;
+
+/// Runs a job in a thread or directly if there are no threads
+static void account_run( AccountDB_SQL* db, uint32 key, SqlThreads::job_func job, SqlThreads::done_func done ){
+	if( account_threads != nullptr && account_threads->running() ){
+		account_threads->run( key, std::move( job ), std::move( done ) );
+	}else{
+		job( db->accounts );
+		done();
+	}
+}
+
+void account_threads_stop(){
+	account_threads = nullptr;
+}
+
+void account_load( AccountDB* self, const char* userid, account_loaded_func done ){
+	AccountDB_SQL* db = (AccountDB_SQL*)self;
+	std::string name = userid;
+	std::shared_ptr<struct mmo_account> acc = std::make_shared<struct mmo_account>();
+	std::shared_ptr<bool> found = std::make_shared<bool>( false );
+	uint32 key = static_cast<uint32>( std::hash<std::string>{}( name ) );
+
+	account_run( db, key, [db, name, acc, found]( Sql* handle ){
+		*found = mmo_auth_fromsql( db, handle, acc.get(), name.c_str() );
+	}, [acc, found, done](){
+		done( *found ? acc.get() : nullptr );
+	} );
+}
+
+void account_load( AccountDB* self, uint32 account_id, account_loaded_func done ){
+	AccountDB_SQL* db = (AccountDB_SQL*)self;
+	std::shared_ptr<struct mmo_account> acc = std::make_shared<struct mmo_account>();
+	std::shared_ptr<bool> found = std::make_shared<bool>( false );
+
+	account_run( db, account_id, [db, account_id, acc, found]( Sql* handle ){
+		*found = mmo_auth_fromsql( db, handle, acc.get(), account_id );
+	}, [acc, found, done](){
+		done( *found ? acc.get() : nullptr );
+	} );
+}
+
+void account_login( AccountDB* self, const struct mmo_account& account, std::function<void( const char* web_auth_token )> done ){
+	AccountDB_SQL* db = (AccountDB_SQL*)self;
+	std::shared_ptr<struct mmo_account> acc = std::make_shared<struct mmo_account>( account );
+	time_t now = time( nullptr );
+
+	account_run( db, account.account_id, [db, acc, now]( Sql* handle ){
+		// Only the data that is changed by a login. Everything else could have been changed since the account was loaded.
+		if( SQL_ERROR == Sql_Query( handle, "UPDATE `%s` SET `lastlogin` = '%s', `last_ip` = '%s', `logincount` = `logincount` + 1, `unban_time` = IF( `unban_time` > %" PRId64 ", `unban_time`, 0 ) WHERE `account_id` = '%u'",
+			db->account_db, acc->lastlogin, acc->last_ip, static_cast<int64>( now ), acc->account_id ) ){
+			Sql_ShowDebug( handle );
+		}
+
+		if( acc->sex != 'S' && login_config.use_web_auth_token ){
+			account_refresh_token( db, handle, acc.get() );
+		}
+	}, [acc, done](){
+		done( acc->web_auth_token );
+	} );
+}
 
 /// public constructor
 AccountDB* account_db_sql(void) {
@@ -140,6 +209,14 @@ static bool account_db_sql_init(AccountDB* self) {
 		Sql_ShowDebug(sql_handle);
 
 	self->remove_webtokens( self );
+
+	if( sql_threads > 0 ){
+		account_threads = std::make_unique<SqlThreads>( "account" );
+
+		if( !account_threads->start( sql_threads, { db->db_hostname, db->db_port, db->db_username, db->db_password, db->db_database, db->codepage } ) ){
+			account_threads = nullptr;
+		}
+	}
 
 	return true;
 }
@@ -381,7 +458,7 @@ static bool account_db_sql_save(AccountDB* self, const struct mmo_account* acc, 
  */
 static bool account_db_sql_load_num(AccountDB* self, struct mmo_account* acc, const uint32 account_id) {
 	AccountDB_SQL* db = (AccountDB_SQL*)self;
-	return mmo_auth_fromsql(db, acc, account_id);
+	return mmo_auth_fromsql(db, db->accounts, acc, account_id);
 }
 
 /**
@@ -395,7 +472,11 @@ static bool account_db_sql_load_num(AccountDB* self, struct mmo_account* acc, co
  */
 static bool account_db_sql_load_str(AccountDB* self, struct mmo_account* acc, const char* userid) {
 	AccountDB_SQL* db = (AccountDB_SQL*)self;
-	Sql* sql_handle = db->accounts;
+	return mmo_auth_fromsql(db, db->accounts, acc, userid);
+}
+
+/// Finds an account by its name
+static bool mmo_auth_fromsql(AccountDB_SQL* db, Sql* sql_handle, struct mmo_account* acc, const char* userid) {
 	char esc_userid[2*NAME_LENGTH+1];
 	uint32 account_id;
 	char* data;
@@ -426,7 +507,7 @@ static bool account_db_sql_load_str(AccountDB* self, struct mmo_account* acc, co
 	Sql_GetData(sql_handle, 0, &data, nullptr);
 	account_id = atoi(data);
 
-	return account_db_sql_load_num(self, acc, account_id);
+	return mmo_auth_fromsql(db, sql_handle, acc, account_id);
 }
 
 /**
@@ -484,7 +565,7 @@ static bool account_db_sql_iter_next(AccountDBIterator* self, struct mmo_account
 	{// get account data
 		uint32 account_id;
 		account_id = atoi(data);
-		if( mmo_auth_fromsql(db, acc, account_id) )
+		if( mmo_auth_fromsql(db, db->accounts, acc, account_id) )
 		{
 			iter->last_account_id = account_id;
 			Sql_FreeResult(sql_handle);
@@ -502,8 +583,7 @@ static bool account_db_sql_iter_next(AccountDBIterator* self, struct mmo_account
  * @param account_id: id of user account to take data from
  * @return true if successful, false if something has failed
  */
-static bool mmo_auth_fromsql(AccountDB_SQL* db, struct mmo_account* acc, uint32 account_id) {
-	Sql* sql_handle = db->accounts;
+static bool mmo_auth_fromsql(AccountDB_SQL* db, Sql* sql_handle, struct mmo_account* acc, uint32 account_id) {
 	char* data;
 
 	// retrieve login entry for the specified account
@@ -552,6 +632,67 @@ static bool mmo_auth_fromsql(AccountDB_SQL* db, struct mmo_account* acc, uint32 
 		ShowError( "Account %s (AID=%u) exceeds MAX_CHARS. Capping...\n", acc->userid, acc->account_id );
 		acc->char_slots = MAX_CHARS;
 	}
+
+	return true;
+}
+
+/// Finds out how the database can create a token
+static const char* account_token_query( Sql* sql_handle ){
+	if( SQL_SUCCESS == Sql_Query( sql_handle, "SELECT SHA2( 'test', 256 )" ) ){
+		return "UPDATE `%s` SET `web_auth_token` = LEFT( SHA2( CONCAT( UUID(), RAND() ), 256 ), %d ), `web_auth_token_enabled` = '1' WHERE `account_id` = '%d'";
+	}
+
+	if( SQL_SUCCESS == Sql_Query( sql_handle, "SELECT MD5( 'test' )" ) ){
+		return "UPDATE `%s` SET `web_auth_token` = LEFT( MD5( CONCAT( UUID(), RAND() ) ), %d ), `web_auth_token_enabled` = '1' WHERE `account_id` = '%d'";
+	}
+
+	ShowWarning( "Your MySQL does not support SHA2 and MD5 - no hashing will be used for login token creation.\n" );
+	ShowWarning( "If you are using an old version of MySQL consider upgrading to a newer release.\n" );
+
+	return "UPDATE `%s` SET `web_auth_token` = LEFT( CONCAT( UUID(), RAND() ), %d ), `web_auth_token_enabled` = '1' WHERE `account_id` = '%d'";
+}
+
+/// Creates a new web auth token for the account
+static bool account_refresh_token(AccountDB_SQL* db, Sql* sql_handle, struct mmo_account* acc) {
+	// Several threads can be the first one, but only one of them initializes it
+	static const char* const query = account_token_query( sql_handle );
+
+	const int32 MAX_RETRIES = 20;
+	int32 i = 0;
+	bool success = false;
+
+	// Retry it for a maximum number of retries
+	do{
+		if( SQL_SUCCESS == Sql_Query( sql_handle, query, db->account_db, WEB_AUTH_TOKEN_LENGTH - 1, acc->account_id ) ){
+			success = true;
+			break;
+		}
+	}while( ++i < MAX_RETRIES && Sql_GetError( sql_handle ) == 1062 );
+
+	if( !success ){
+		if( i == MAX_RETRIES ){
+			ShowError( "Failed to generate a unique web_auth_token with %d retries...\n", i );
+		}else{
+			Sql_ShowDebug( sql_handle );
+		}
+
+		return false;
+	}
+
+	char* data;
+	size_t len;
+
+	if( SQL_SUCCESS != Sql_Query( sql_handle, "SELECT `web_auth_token` from `%s` WHERE `account_id` = '%d'", db->account_db, acc->account_id ) ||
+		SQL_SUCCESS != Sql_NextRow( sql_handle ) ||
+		SQL_SUCCESS != Sql_GetData( sql_handle, 0, &data, &len )
+		){
+		Sql_ShowDebug( sql_handle );
+		return false;
+	}
+
+	safestrncpy( (char *)&acc->web_auth_token, data, sizeof( acc->web_auth_token ) );
+
+	Sql_FreeResult( sql_handle );
 
 	return true;
 }
@@ -649,66 +790,9 @@ static bool mmo_auth_tosql(AccountDB_SQL* db, const struct mmo_account* acc, boo
 	}
 
 	if( acc->sex != 'S' && login_config.use_web_auth_token && refresh_token ){
-		static bool initialized = false;
-		static const char* query;
-
-		// Pseudo Scope to break out
-		while( !initialized ){
-			if( SQL_SUCCESS == Sql_Query( sql_handle, "SELECT SHA2( 'test', 256 )" ) ){
-				query = "UPDATE `%s` SET `web_auth_token` = LEFT( SHA2( CONCAT( UUID(), RAND() ), 256 ), %d ), `web_auth_token_enabled` = '1' WHERE `account_id` = '%d'";
-				initialized = true;
-				break;
-			}
-
-			if( SQL_SUCCESS == Sql_Query( sql_handle, "SELECT MD5( 'test' )" ) ){
-				query = "UPDATE `%s` SET `web_auth_token` = LEFT( MD5( CONCAT( UUID(), RAND() ) ), %d ), `web_auth_token_enabled` = '1' WHERE `account_id` = '%d'";
-				initialized = true;
-				break;
-			}
-
-			ShowWarning( "Your MySQL does not support SHA2 and MD5 - no hashing will be used for login token creation.\n" );
-			ShowWarning( "If you are using an old version of MySQL consider upgrading to a newer release.\n" );
-			query = "UPDATE `%s` SET `web_auth_token` = LEFT( CONCAT( UUID(), RAND() ), %d ), `web_auth_token_enabled` = '1' WHERE `account_id` = '%d'";
-			initialized = true;
+		if( !account_refresh_token( db, sql_handle, const_cast<struct mmo_account*>( acc ) ) ){
 			break;
 		}
-
-		const int32 MAX_RETRIES = 20;
-		int32 i = 0;
-		bool success = false;
-
-		// Retry it for a maximum number of retries
-		do{
-			if( SQL_SUCCESS == Sql_Query( sql_handle, query, db->account_db, WEB_AUTH_TOKEN_LENGTH - 1, acc->account_id ) ){
-				success = true;
-				break;
-			}
-		}while( i < MAX_RETRIES && Sql_GetError( sql_handle ) == 1062 );
-
-		if( !success ){
-			if( i == MAX_RETRIES ){
-				ShowError( "Failed to generate a unique web_auth_token with %d retries...\n", i );
-			}else{
-				Sql_ShowDebug( sql_handle );
-			}
-
-			break;
-		}
-
-		char* data;
-		size_t len;
-
-		if( SQL_SUCCESS != Sql_Query( sql_handle, "SELECT `web_auth_token` from `%s` WHERE `account_id` = '%d'", db->account_db, acc->account_id ) ||
-			SQL_SUCCESS != Sql_NextRow( sql_handle ) ||
-			SQL_SUCCESS != Sql_GetData( sql_handle, 0, &data, &len )
-			){
-			Sql_ShowDebug( sql_handle );
-			break;
-		}
-
-		safestrncpy( (char *)&acc->web_auth_token, data, sizeof( acc->web_auth_token ) );
-
-		Sql_FreeResult( sql_handle );
 	}
 
 	// if we got this far, everything was successful
@@ -771,24 +855,24 @@ void mmo_save_global_accreg(AccountDB* self, int32 fd, uint32 account_id, uint32
 	}
 }
 
-void mmo_send_global_accreg(AccountDB* self, int32 fd, uint32 account_id, uint32 char_id) {
-	Sql* sql_handle = ((AccountDB_SQL*)self)->accounts;
-	AccountDB_SQL* db = (AccountDB_SQL*)self;
+/// Creates the packets with the variables of an account
+static void account_accreg_packets( AccountDB_SQL* db, Sql* sql_handle, uint32 account_id, uint32 char_id, std::vector<std::vector<uint8>>& packets ){
+	std::vector<uint8> packet( 60000 + 300 );
+	uint8* buf = packet.data();
 	char* data;
-	int16 plen = 0;
+	int32 plen = 0;
 	size_t len;
 
 	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `key`, `index`, `value` FROM `%s` WHERE `account_id`='%" PRIu32 "'", db->global_acc_reg_str_table, account_id) )
 		Sql_ShowDebug(sql_handle);
 
-	WFIFOHEAD(fd, 60000 + 300);
-	WFIFOW(fd, 0) = 0x2726;
+	WBUFW(buf, 0) = 0x2726;
 	// 0x2 = length, set prior to being sent
-	WFIFOL(fd, 4) = account_id;
-	WFIFOL(fd, 8) = char_id;
-	WFIFOB(fd, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
-	WFIFOB(fd, 13) = 1; // is string type
-	WFIFOW(fd, 14) = 0; // count
+	WBUFL(buf, 4) = account_id;
+	WBUFL(buf, 8) = char_id;
+	WBUFB(buf, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
+	WBUFB(buf, 13) = 1; // is string type
+	WBUFW(buf, 14) = 0; // count
 	plen = 16;
 
 	/**
@@ -801,61 +885,59 @@ void mmo_send_global_accreg(AccountDB* self, int32 fd, uint32 account_id, uint32
 		Sql_GetData(sql_handle, 0, &data, nullptr);
 		len = strlen(data)+1;
 
-		WFIFOB(fd, plen) = (unsigned char)len; // won't be higher; the column size is 32
+		WBUFB(buf, plen) = (unsigned char)len; // won't be higher; the column size is 32
 		plen += 1;
 
-		safestrncpy(WFIFOCP(fd,plen), data, len);
+		safestrncpy(WBUFCP(buf, plen), data, len);
 		plen += static_cast<decltype(plen)>( len );
 
 		Sql_GetData(sql_handle, 1, &data, nullptr);
 
-		WFIFOL(fd, plen) = (uint32)atol(data);
+		WBUFL(buf, plen) = (uint32)atol(data);
 		plen += 4;
 
 		Sql_GetData(sql_handle, 2, &data, nullptr);
 		len = strlen(data)+1;
 
-		WFIFOB(fd, plen) = (unsigned char)len; // won't be higher; the column size is 254
+		WBUFB(buf, plen) = (unsigned char)len; // won't be higher; the column size is 254
 		plen += 1;
 
-		safestrncpy(WFIFOCP(fd,plen), data, len);
+		safestrncpy(WBUFCP(buf, plen), data, len);
 		plen += static_cast<decltype(plen)>( len );
 
-		WFIFOW(fd, 14) += 1;
+		WBUFW(buf, 14) += 1;
 
 		if( plen > 60000 ) {
-			WFIFOW(fd, 2) = plen;
-			WFIFOSET(fd, plen);
+			WBUFW(buf, 2) = plen;
+			packets.emplace_back( buf, buf + plen );
 
 			// prepare follow up
-			WFIFOHEAD(fd, 60000 + 300);
-			WFIFOW(fd, 0) = 0x2726;
+			WBUFW(buf, 0) = 0x2726;
 			// 0x2 = length, set prior to being sent
-			WFIFOL(fd, 4) = account_id;
-			WFIFOL(fd, 8) = char_id;
-			WFIFOB(fd, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
-			WFIFOB(fd, 13) = 1; // is string type
-			WFIFOW(fd, 14) = 0; // count
+			WBUFL(buf, 4) = account_id;
+			WBUFL(buf, 8) = char_id;
+			WBUFB(buf, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
+			WBUFB(buf, 13) = 1; // is string type
+			WBUFW(buf, 14) = 0; // count
 			plen = 16;
 		}
 	}
 
-	WFIFOW(fd, 2) = plen;
-	WFIFOSET(fd, plen);
+	WBUFW(buf, 2) = plen;
+	packets.emplace_back( buf, buf + plen );
 
 	Sql_FreeResult(sql_handle);
 
 	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT `key`, `index`, `value` FROM `%s` WHERE `account_id`='%" PRIu32 "'", db->global_acc_reg_num_table, account_id) )
 		Sql_ShowDebug(sql_handle);
 
-	WFIFOHEAD(fd, 60000 + 300);
-	WFIFOW(fd, 0) = 0x2726;
+	WBUFW(buf, 0) = 0x2726;
 	// 0x2 = length, set prior to being sent
-	WFIFOL(fd, 4) = account_id;
-	WFIFOL(fd, 8) = char_id;
-	WFIFOB(fd, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
-	WFIFOB(fd, 13) = 0; // is int32 type
-	WFIFOW(fd, 14) = 0; // count
+	WBUFL(buf, 4) = account_id;
+	WBUFL(buf, 8) = char_id;
+	WBUFB(buf, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
+	WBUFB(buf, 13) = 0; // is int32 type
+	WBUFW(buf, 14) = 0; // count
 	plen = 16;
 
 	/**
@@ -868,47 +950,66 @@ void mmo_send_global_accreg(AccountDB* self, int32 fd, uint32 account_id, uint32
 		Sql_GetData(sql_handle, 0, &data, nullptr);
 		len = strlen(data)+1;
 
-		WFIFOB(fd, plen) = (unsigned char)len; // won't be higher; the column size is 32
+		WBUFB(buf, plen) = (unsigned char)len; // won't be higher; the column size is 32
 		plen += 1;
 
-		safestrncpy(WFIFOCP(fd,plen), data, len);
+		safestrncpy(WBUFCP(buf, plen), data, len);
 		plen += static_cast<decltype(plen)>( len );
 
 		Sql_GetData(sql_handle, 1, &data, nullptr);
 
-		WFIFOL(fd, plen) = (uint32)atol(data);
+		WBUFL(buf, plen) = (uint32)atol(data);
 		plen += 4;
 
 		Sql_GetData(sql_handle, 2, &data, nullptr);
 
-		WFIFOQ(fd, plen) = strtoll(data,nullptr,10);
+		WBUFQ(buf, plen) = strtoll(data,nullptr,10);
 		plen += 8;
 
-		WFIFOW(fd, 14) += 1;
+		WBUFW(buf, 14) += 1;
 
 		if( plen > 60000 ) {
-			WFIFOW(fd, 2) = plen;
-			WFIFOSET(fd, plen);
+			WBUFW(buf, 2) = plen;
+			packets.emplace_back( buf, buf + plen );
 
 			// prepare follow up
-			WFIFOHEAD(fd, 60000 + 300);
-			WFIFOW(fd, 0) = 0x2726;
+			WBUFW(buf, 0) = 0x2726;
 			// 0x2 = length, set prior to being sent
-			WFIFOL(fd, 4) = account_id;
-			WFIFOL(fd, 8) = char_id;
-			WFIFOB(fd, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
-			WFIFOB(fd, 13) = 0; // is int32 type
-			WFIFOW(fd, 14) = 0; // count
+			WBUFL(buf, 4) = account_id;
+			WBUFL(buf, 8) = char_id;
+			WBUFB(buf, 12) = 0; // var type (only set when all vars have been sent, regardless of type)
+			WBUFB(buf, 13) = 0; // is int32 type
+			WBUFW(buf, 14) = 0; // count
 
 			plen = 16;
 		}
 	}
 
-	WFIFOB(fd, 12) = 1;
-	WFIFOW(fd, 2) = plen;
-	WFIFOSET(fd, plen);
+	WBUFB(buf, 12) = 1;
+	WBUFW(buf, 2) = plen;
+	packets.emplace_back( buf, buf + plen );
 
 	Sql_FreeResult(sql_handle);
+}
+
+void mmo_send_global_accreg(AccountDB* self, int32 fd, uint32 account_id, uint32 char_id) {
+	AccountDB_SQL* db = (AccountDB_SQL*)self;
+	std::shared_ptr<std::vector<std::vector<uint8>>> packets = std::make_shared<std::vector<std::vector<uint8>>>();
+
+	account_run( db, account_id, [db, account_id, char_id, packets]( Sql* handle ){
+		account_accreg_packets( db, handle, account_id, char_id, *packets );
+	}, [fd, packets](){
+		// The char-server could be gone
+		if( !session_isActive( fd ) || !session[fd]->flag.server ){
+			return;
+		}
+
+		for( const std::vector<uint8>& packet : *packets ){
+			WFIFOHEAD( fd, packet.size() );
+			memcpy( WFIFOP( fd, 0 ), packet.data(), packet.size() );
+			WFIFOSET( fd, packet.size() );
+		}
+	} );
 }
 
 bool account_db_sql_enable_webtoken( AccountDB* self, const uint32 account_id ){

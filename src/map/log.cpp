@@ -3,12 +3,17 @@
 
 #include "log.hpp"
 
+#include <cstdarg>
 #include <cstdlib>
+#include <ctime>
+#include <memory>
+#include <string>
 
 #include <common/cbasetypes.hpp>
 #include <common/nullpo.hpp>
 #include <common/showmsg.hpp>
 #include <common/sql.hpp> // SQL_INNODB
+#include <common/sqlthreads.hpp>
 #include <common/strlib.hpp>
 
 #include "battle.hpp"
@@ -169,6 +174,59 @@ static bool should_log_item(t_itemid nameid, int32 amount, int32 refine)
 }
 
 
+// Writes the logs to the database, nullptr if the main loop does it
+static std::unique_ptr<SqlThreads> log_threads;
+
+void log_threads_start( const s_sql_login& login ){
+	if( sql_threads <= 0 ){
+		return;
+	}
+
+	// One is enough, the lines of a log stay in order
+	log_threads = std::make_unique<SqlThreads>( "log" );
+
+	if( !log_threads->start( 1, login ) ){
+		log_threads = nullptr;
+	}
+}
+
+void log_threads_stop(){
+	log_threads = nullptr;
+}
+
+/// Waits until everything that was logged so far can be read from the database.
+void log_threads_wait(){
+	if( log_threads != nullptr ){
+		log_threads->wait();
+	}
+}
+
+static std::string log_escape( const char* text, size_t len ){
+	std::string escaped( len * 2 + 1, '\0' );
+
+	escaped.resize( Sql_EscapeStringLen( logmysql_handle, &escaped[0], text, len ) );
+
+	return escaped;
+}
+
+/// Writes a line of a log to the database. The query is constructed as if it was sprintf.
+static void log_query( const char* format, ... ){
+	StringBuf buf;
+	va_list args;
+
+	StringBuf_Init( &buf );
+	va_start( args, format );
+	StringBuf_Vprintf( &buf, format, args );
+	va_end( args );
+
+	if( log_threads != nullptr ){
+		log_threads->query( 0, std::string( StringBuf_Value( &buf ), StringBuf_Length( &buf ) ) );
+	}else if( SQL_ERROR == Sql_QueryStr( logmysql_handle, StringBuf_Value( &buf ) ) ){
+		Sql_ShowDebug( logmysql_handle );
+	}
+}
+
+
 /// logs items, that summon monsters
 void log_branch( map_session_data* sd )
 {
@@ -178,15 +236,8 @@ void log_branch( map_session_data* sd )
 		return;
 
 	if( log_config.sql_logs ) {
-		SqlStmt stmt{ *logmysql_handle };
-
-		if( SQL_SUCCESS != stmt.Prepare(LOG_QUERY " INTO `%s` (`branch_date`, `account_id`, `char_id`, `char_name`, `map`) VALUES (NOW(), '%d', '%d', ?, '%s')", log_config.log_branch, sd->status.account_id, sd->status.char_id, mapindex_id2name(sd->mapindex) )
-		||  SQL_SUCCESS != stmt.BindParam(0, SQLDT_STRING, sd->status.name, strnlen(sd->status.name, NAME_LENGTH))
-		||  SQL_SUCCESS != stmt.Execute() )
-		{
-			SqlStmt_ShowDebug(stmt);
-			return;
-		}
+		log_query( LOG_QUERY " INTO `%s` (`branch_date`, `account_id`, `char_id`, `char_name`, `map`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%d', '%d', '%s', '%s')",
+			log_config.log_branch, static_cast<int64>( time( nullptr ) ), sd->status.account_id, sd->status.char_id, log_escape( sd->status.name, strnlen(sd->status.name, NAME_LENGTH) ).c_str(), mapindex_id2name(sd->mapindex) );
 	}
 	else
 	{
@@ -218,7 +269,6 @@ void log_pick( int32 id, int16 m, e_log_pick_type type, int32 amount, const item
 	if( log_config.sql_logs )
 	{
 		int32 i;
-		SqlStmt stmt{ *logmysql_handle };
 		StringBuf buf;
 		StringBuf_Init(&buf);
 
@@ -230,8 +280,8 @@ void log_pick( int32 id, int16 m, e_log_pick_type type, int32 amount, const item
 			StringBuf_Printf(&buf, ", `option_val%d`", i);
 			StringBuf_Printf(&buf, ", `option_parm%d`", i);
 		}
-		StringBuf_Printf(&buf, ") VALUES(NOW(),'%u','%c','%u','%d','%d','%s','%" PRIu64 "','%d','%d'",
-			id, log_picktype2char(type), itm->nameid, amount, itm->refine, map_getmapdata(m)->name[0] ? map_getmapdata(m)->name : "", itm->unique_id, itm->bound, itm->enchantgrade);
+		StringBuf_Printf(&buf, ") VALUES(FROM_UNIXTIME(%" PRId64 "),'%u','%c','%u','%d','%d','%s','%" PRIu64 "','%d','%d'",
+			static_cast<int64>( time( nullptr ) ), id, log_picktype2char(type), itm->nameid, amount, itm->refine, map_getmapdata(m)->name[0] ? map_getmapdata(m)->name : "", itm->unique_id, itm->bound, itm->enchantgrade);
 
 		for (i = 0; i < MAX_SLOTS; i++)
 			StringBuf_Printf(&buf, ",'%u'", itm->card[i]);
@@ -239,8 +289,7 @@ void log_pick( int32 id, int16 m, e_log_pick_type type, int32 amount, const item
 			StringBuf_Printf(&buf, ",'%d','%d','%d'", itm->option[i].id, itm->option[i].value, itm->option[i].param);
 		StringBuf_Printf(&buf, ")");
 
-		if (SQL_SUCCESS != stmt.PrepareStr(StringBuf_Value(&buf)) || SQL_SUCCESS != stmt.Execute())
-			SqlStmt_ShowDebug(stmt);
+		log_query( "%s", StringBuf_Value( &buf ) );
 	}
 	else
 	{
@@ -281,12 +330,8 @@ void log_zeny( const map_session_data &target_sd, e_log_pick_type type, uint32 s
 
 	if( log_config.sql_logs )
 	{
-		if (SQL_ERROR == Sql_Query(logmysql_handle, LOG_QUERY " INTO `%s` (`time`, `char_id`, `src_id`, `type`, `amount`, `map`) VALUES (NOW(), '%d', '%d', '%c', '%d', '%s')",
-			log_config.log_zeny, target_sd.status.char_id, src_id, log_picktype2char(type), amount, mapindex_id2name(target_sd.mapindex)))
-		{
-			Sql_ShowDebug(logmysql_handle);
-			return;
-		}
+		log_query( LOG_QUERY " INTO `%s` (`time`, `char_id`, `src_id`, `type`, `amount`, `map`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%d', '%d', '%c', '%d', '%s')",
+			log_config.log_zeny, static_cast<int64>( time( nullptr ) ), target_sd.status.char_id, src_id, log_picktype2char(type), amount, mapindex_id2name(target_sd.mapindex) );
 	}
 	else
 	{
@@ -314,12 +359,8 @@ void log_mvpdrop( const map_session_data* sd, int32 monster_id, t_itemid nameid,
 
 	if( log_config.sql_logs )
 	{
-		if( SQL_ERROR == Sql_Query(logmysql_handle, LOG_QUERY " INTO `%s` (`mvp_date`, `kill_char_id`, `monster_id`, `prize`, `mvpexp`, `map`) VALUES (NOW(), '%d', '%d', '%u', '%" PRIu64 "', '%s') ",
-			log_config.log_mvpdrop, sd->status.char_id, monster_id, nameid, exp, mapindex_id2name(sd->mapindex)) )
-		{
-			Sql_ShowDebug(logmysql_handle);
-			return;
-		}
+		log_query( LOG_QUERY " INTO `%s` (`mvp_date`, `kill_char_id`, `monster_id`, `prize`, `mvpexp`, `map`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%d', '%d', '%u', '%" PRIu64 "', '%s') ",
+			log_config.log_mvpdrop, static_cast<int64>( time( nullptr ) ), sd->status.char_id, monster_id, nameid, exp, mapindex_id2name(sd->mapindex) );
 	}
 	else
 	{
@@ -348,16 +389,8 @@ void log_atcommand( map_session_data* sd, const char* message )
 
 	if( log_config.sql_logs )
 	{
-		SqlStmt stmt{ *logmysql_handle };
-
-		if( SQL_SUCCESS != stmt.Prepare(LOG_QUERY " INTO `%s` (`atcommand_date`, `account_id`, `char_id`, `char_name`, `map`, `command`) VALUES (NOW(), '%d', '%d', ?, '%s', ?)", log_config.log_gm, sd->status.account_id, sd->status.char_id, sd->mapindex == 0 ? "" : mapindex_id2name(sd->mapindex))
-		||  SQL_SUCCESS != stmt.BindParam(0, SQLDT_STRING, sd->status.name, strnlen(sd->status.name, NAME_LENGTH))
-		||  SQL_SUCCESS != stmt.BindParam(1, SQLDT_STRING, (char*)message, safestrnlen(message, 255))
-		||  SQL_SUCCESS != stmt.Execute() )
-		{
-			SqlStmt_ShowDebug(stmt);
-			return;
-		}
+		log_query( LOG_QUERY " INTO `%s` (`atcommand_date`, `account_id`, `char_id`, `char_name`, `map`, `command`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%d', '%d', '%s', '%s', '%s')",
+			log_config.log_gm, static_cast<int64>( time( nullptr ) ), sd->status.account_id, sd->status.char_id, log_escape( sd->status.name, strnlen(sd->status.name, NAME_LENGTH) ).c_str(), sd->mapindex == 0 ? "" : mapindex_id2name(sd->mapindex), log_escape( message, safestrnlen(message, 255) ).c_str() );
 	}
 	else
 	{
@@ -383,16 +416,8 @@ void log_npc( npc_data* nd, const char* message ){
 
 	if( log_config.sql_logs )
 	{
-		SqlStmt stmt{ *logmysql_handle };
-
-		if( SQL_SUCCESS != stmt.Prepare(LOG_QUERY " INTO `%s` (`npc_date`, `char_name`, `map`, `mes`) VALUES (NOW(), ?, '%s', ?)", log_config.log_npc, map_mapid2mapname(nd->m) )
-		||  SQL_SUCCESS != stmt.BindParam(0, SQLDT_STRING, nd->name, strnlen(nd->name, NAME_LENGTH))
-		||  SQL_SUCCESS != stmt.BindParam(1, SQLDT_STRING, (char*)message, safestrnlen(message, 255))
-		||  SQL_SUCCESS != stmt.Execute() )
-		{
-			SqlStmt_ShowDebug(stmt);
-			return;
-		}
+		log_query( LOG_QUERY " INTO `%s` (`npc_date`, `char_name`, `map`, `mes`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%s', '%s', '%s')",
+			log_config.log_npc, static_cast<int64>( time( nullptr ) ), log_escape( nd->name, strnlen(nd->name, NAME_LENGTH) ).c_str(), map_mapid2mapname(nd->m), log_escape( message, safestrnlen(message, 255) ).c_str() );
 	}
 	else
 	{
@@ -419,16 +444,8 @@ void log_npc( map_session_data* sd, const char* message )
 
 	if( log_config.sql_logs )
 	{
-		SqlStmt stmt{ *logmysql_handle };
-
-		if( SQL_SUCCESS != stmt.Prepare(LOG_QUERY " INTO `%s` (`npc_date`, `account_id`, `char_id`, `char_name`, `map`, `mes`) VALUES (NOW(), '%d', '%d', ?, '%s', ?)", log_config.log_npc, sd->status.account_id, sd->status.char_id, mapindex_id2name(sd->mapindex) )
-		||  SQL_SUCCESS != stmt.BindParam(0, SQLDT_STRING, sd->status.name, strnlen(sd->status.name, NAME_LENGTH))
-		||  SQL_SUCCESS != stmt.BindParam(1, SQLDT_STRING, (char*)message, safestrnlen(message, 255))
-		||  SQL_SUCCESS != stmt.Execute() )
-		{
-			SqlStmt_ShowDebug(stmt);
-			return;
-		}
+		log_query( LOG_QUERY " INTO `%s` (`npc_date`, `account_id`, `char_id`, `char_name`, `map`, `mes`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%d', '%d', '%s', '%s', '%s')",
+			log_config.log_npc, static_cast<int64>( time( nullptr ) ), sd->status.account_id, sd->status.char_id, log_escape( sd->status.name, strnlen(sd->status.name, NAME_LENGTH) ).c_str(), mapindex_id2name(sd->mapindex), log_escape( message, safestrnlen(message, 255) ).c_str() );
 	}
 	else
 	{
@@ -464,16 +481,8 @@ void log_chat( e_log_chat_type type, int32 type_id, int32 src_charid, int32 src_
 	}
 
 	if( log_config.sql_logs ) {
-		SqlStmt stmt{ *logmysql_handle };
-
-		if( SQL_SUCCESS != stmt.Prepare(LOG_QUERY " INTO `%s` (`time`, `type`, `type_id`, `src_charid`, `src_accountid`, `src_map`, `src_map_x`, `src_map_y`, `dst_charname`, `message`) VALUES (NOW(), '%c', '%d', '%d', '%d', '%s', '%d', '%d', ?, ?)", log_config.log_chat, log_chattype2char(type), type_id, src_charid, src_accid, mapname, x, y)
-		||  SQL_SUCCESS != stmt.BindParam(0, SQLDT_STRING, (char*)dst_charname, safestrnlen(dst_charname, NAME_LENGTH))
-		||  SQL_SUCCESS != stmt.BindParam(1, SQLDT_STRING, (char*)message, safestrnlen(message, CHAT_SIZE_MAX))
-		||  SQL_SUCCESS != stmt.Execute() )
-		{
-			SqlStmt_ShowDebug(stmt);
-			return;
-		}
+		log_query( LOG_QUERY " INTO `%s` (`time`, `type`, `type_id`, `src_charid`, `src_accountid`, `src_map`, `src_map_x`, `src_map_y`, `dst_charname`, `message`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%c', '%d', '%d', '%d', '%s', '%d', '%d', '%s', '%s')",
+			log_config.log_chat, static_cast<int64>( time( nullptr ) ), log_chattype2char(type), type_id, src_charid, src_accid, mapname, x, y, log_escape( dst_charname, safestrnlen(dst_charname, NAME_LENGTH) ).c_str(), log_escape( message, safestrnlen(message, CHAT_SIZE_MAX) ).c_str() );
 	}
 	else
 	{
@@ -498,12 +507,8 @@ void log_cash( const map_session_data* sd, e_log_pick_type type, e_log_cash_type
 		return;
 
 	if( log_config.sql_logs ){
-		if( SQL_ERROR == Sql_Query( logmysql_handle, LOG_QUERY " INTO `%s` ( `time`, `char_id`, `type`, `cash_type`, `amount`, `map` ) VALUES ( NOW(), '%d', '%c', '%c', '%d', '%s' )",
-			log_config.log_cash, sd->status.char_id, log_picktype2char( type ), log_cashtype2char( cash_type ), amount, mapindex_id2name( sd->mapindex ) ) )
-		{
-			Sql_ShowDebug( logmysql_handle );
-			return;
-		}
+		log_query( LOG_QUERY " INTO `%s` ( `time`, `char_id`, `type`, `cash_type`, `amount`, `map` ) VALUES ( FROM_UNIXTIME(%" PRId64 "), '%d', '%c', '%c', '%d', '%s' )",
+			log_config.log_cash, static_cast<int64>( time( nullptr ) ), sd->status.char_id, log_picktype2char( type ), log_cashtype2char( cash_type ), amount, mapindex_id2name( sd->mapindex ) );
 	}else{
 		char timestring[255];
 		time_t curtime;
@@ -551,12 +556,8 @@ void log_feeding( const map_session_data* sd, e_log_feeding_type type, t_itemid 
 	}
 
 	if (log_config.sql_logs) {
-		if (SQL_ERROR == Sql_Query(logmysql_handle, LOG_QUERY " INTO `%s` (`time`, `char_id`, `target_id`, `target_class`, `type`, `intimacy`, `item_id`, `map`, `x`, `y`) VALUES ( NOW(), '%" PRIu32 "', '%" PRIu32 "', '%hu', '%c', '%" PRIu32 "', '%u', '%s', '%hu', '%hu' )",
-			log_config.log_feeding, sd->status.char_id, target_id, target_class, log_feedingtype2char(type), intimacy, nameid, mapindex_id2name(sd->mapindex), sd->x, sd->y))
-		{
-			Sql_ShowDebug(logmysql_handle);
-			return;
-		}
+		log_query( LOG_QUERY " INTO `%s` (`time`, `char_id`, `target_id`, `target_class`, `type`, `intimacy`, `item_id`, `map`, `x`, `y`) VALUES ( FROM_UNIXTIME(%" PRId64 "), '%" PRIu32 "', '%" PRIu32 "', '%hu', '%c', '%" PRIu32 "', '%u', '%s', '%hu', '%hu' )",
+			log_config.log_feeding, static_cast<int64>( time( nullptr ) ), sd->status.char_id, target_id, target_class, log_feedingtype2char(type), intimacy, nameid, mapindex_id2name(sd->mapindex), sd->x, sd->y );
 	} else {
 		char timestring[255];
 		time_t curtime;

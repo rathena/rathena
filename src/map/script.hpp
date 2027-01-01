@@ -9,6 +9,7 @@
 
 #include <common/database.hpp>
 #include <common/cbasetypes.hpp>
+#include <common/cores.hpp>
 #include <common/db.hpp>
 #include <common/malloc.hpp>
 #include <common/mmo.hpp>
@@ -144,9 +145,9 @@ enum e_labelType { LABEL_NEXTLINE = 1, LABEL_START };
 class map_session_data;
 struct eri;
 
-extern int32 potion_flag; //For use on Alchemist improved potions/Potion Pitcher. [Skotlex]
-extern int32 potion_hp, potion_per_hp, potion_sp, potion_per_sp;
-extern int32 potion_target;
+extern CORE_LOCAL int32 potion_flag; //For use on Alchemist improved potions/Potion Pitcher. [Skotlex]
+extern CORE_LOCAL int32 potion_hp, potion_per_hp, potion_sp, potion_per_sp;
+extern CORE_LOCAL int32 potion_target;
 extern uint32 *generic_ui_array;
 extern uint32 generic_ui_array_size;
 
