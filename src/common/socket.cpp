@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdlib>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,7 @@
 #endif
 
 #include "cbasetypes.hpp"
+#include "cores.hpp"
 #include "malloc.hpp"
 #include "mmo.hpp"
 #include "recvthread.hpp"
@@ -56,7 +58,7 @@
 
 // Reuseable global packet buffer to prevent too many allocations
 // Take socket.cpp::socket_max_client_packet into consideration
-int8 packet_buffer[UINT16_MAX];
+CORE_LOCAL int8 packet_buffer[UINT16_MAX];
 
 /////////////////////////////////////////////////////////////////////
 #if defined(WIN32)
@@ -254,8 +256,8 @@ static size_t socket_max_client_packet = USHRT_MAX;
 
 #ifdef SHOW_SERVER_STATS
 // Data I/O statistics
-static size_t socket_data_i = 0, socket_data_ci = 0, socket_data_qi = 0;
-static size_t socket_data_o = 0, socket_data_co = 0, socket_data_qo = 0;
+static std::atomic<size_t> socket_data_i = 0, socket_data_ci = 0, socket_data_qi = 0;
+static std::atomic<size_t> socket_data_o = 0, socket_data_co = 0, socket_data_qo = 0;
 static time_t socket_data_last_tick = 0;
 #endif
 
@@ -1040,6 +1042,84 @@ struct s_socket_metric socket_metric( void ){
 	return metric;
 }
 
+/// Parses the data that a connection has received.
+static void parse_socket( int32 i ){
+	if(!session[i])
+		return;
+
+	if (session[i]->rdata_tick && DIFF_TICK(last_tick, session[i]->rdata_tick) > stall_time) {
+		if( session[i]->flag.server ) {/* server is special */
+			if( session[i]->flag.ping != 2 )/* only update if necessary otherwise it'd resend the ping unnecessarily */
+				session[i]->flag.ping = 1;
+		} else {
+			ShowInfo("Session #%d timed out\n", i);
+			set_eof(i);
+		}
+	}
+
+	session[i]->func_parse(i);
+
+	if(!session[i])
+		return;
+
+	// after parse, check client's RFIFO size to know if there is an invalid packet (too big and not parsed)
+	if (session[i]->rdata_size == RFIFO_SIZE && session[i]->max_rdata == RFIFO_SIZE) {
+		set_eof(i);
+		return;
+	}
+	RFIFOFLUSH(i);
+}
+
+#ifndef MINICORE
+int32 (*socket_group_func)( int32 fd ) = nullptr;
+
+void socket_check_core( int32 fd ){
+	if( !session_isValid( fd ) ){
+		return;
+	}
+
+	int32 group = session[fd]->flag.server ? -1 : socket_group_func( fd );
+
+	if( group < 0 || cores_of_group( group ) != core_id ){
+		cores_alone();
+	}
+}
+
+/// Parses the data of all connections. The core of its group does this, if it has one, otherwise the main thread does it alone.
+static void parse_sockets_cores(){
+	static CoreWork<int32> work;
+
+	work.clear();
+
+	for( int32 i = 1; i < fd_max; i++ ){
+		if( session[i] == nullptr ){
+			continue;
+		}
+
+		int32 group = -1;
+
+		// Closing a connection removes the player from the server
+		if( !session[i]->flag.eof && !session[i]->flag.server ){
+			if( RFIFOREST( i ) == 0 && session[i]->rdata_size != RFIFO_SIZE && DIFF_TICK( last_tick, session[i]->rdata_tick ) <= stall_time ){
+				continue;
+			}
+
+			group = socket_group_func( i );
+		}
+
+		if( group < 0 ){
+			parse_socket( i );
+		}else{
+			work.add( group, i );
+		}
+	}
+
+	work.run( []( int32 fd ){
+		parse_socket( fd );
+	} );
+}
+#endif
+
 int32 do_sockets(t_tick next)
 {
 #ifndef SOCKET_EPOLL
@@ -1175,32 +1255,14 @@ int32 do_sockets(t_tick next)
 #endif
 
 	// parse input data on each socket
+#ifndef MINICORE
+	if( socket_group_func != nullptr && cores_count() > 1 ){
+		parse_sockets_cores();
+	}else
+#endif
 	for(i = 1; i < fd_max; i++)
 	{
-		if(!session[i])
-			continue;
-
-		if (session[i]->rdata_tick && DIFF_TICK(last_tick, session[i]->rdata_tick) > stall_time) {
-			if( session[i]->flag.server ) {/* server is special */
-				if( session[i]->flag.ping != 2 )/* only update if necessary otherwise it'd resend the ping unnecessarily */
-					session[i]->flag.ping = 1;
-			} else {
-				ShowInfo("Session #%d timed out\n", i);
-				set_eof(i);
-			}
-		}
-
-		session[i]->func_parse(i);
-
-		if(!session[i])
-			continue;
-
-		// after parse, check client's RFIFO size to know if there is an invalid packet (too big and not parsed)
-		if (session[i]->rdata_size == RFIFO_SIZE && session[i]->max_rdata == RFIFO_SIZE) {
-			set_eof(i);
-			continue;
-		}
-		RFIFOFLUSH(i);
+		parse_socket( i );
 	}
 
 #ifdef SHOW_SERVER_STATS
@@ -1991,6 +2053,8 @@ uint16 ntows(uint16 netshort)
 }
 
 #ifdef SEND_SHORTLIST
+static CoreLock send_shortlist_lock;
+
 // Add a fd to the shortlist so that it'll be recognized as a fd that needs
 // sending or eof handling.
 void send_shortlist_add_fd(int32 fd)
@@ -2003,6 +2067,8 @@ void send_shortlist_add_fd(int32 fd)
 
 	i = fd/32;
 	bit = fd%32;
+
+	std::lock_guard<CoreLock> lock( send_shortlist_lock );
 
 	if( (send_shortlist_set[i]>>bit)&1 )
 		return;// already in the list
