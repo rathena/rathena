@@ -3972,19 +3972,22 @@ int32 status_calc_pc_sub(map_session_data* sd, uint8 opt)
 				wa->atk += wa->atk * sd->bonus.weapon_atk_rate / 100;
 			wa->matk += sd->inventory_data[index]->matk;
 			wa->wlv = wlv;
-			// Renewal magic attack refine bonus
-			if( info != nullptr && sd->weapontype1 != W_BOW ){
+			// Magic attack refine bonus and overrefine bonus. Bows and guns only get the attack refine bonus.
+			if( info != nullptr && sd->weapontype1 != W_BOW && !( sd->weapontype1 >= W_REVOLVER && sd->weapontype1 <= W_GRENADE ) ){
 				wa->matk += info->bonus / 100;
 
 				if( enchantgrade_info != nullptr ){
 					wa->matk += ( ( ( info->bonus / 100 ) * enchantgrade_info->bonus ) / 100 );
 				}
+
+				wd->overrefine = info->randombonus_max / 100;
 			}
-#endif
+#else
 			// Overrefine bonus.
 			if( info != nullptr ){
 				wd->overrefine = info->randombonus_max / 100;
 			}
+#endif
 
 			wa->range += sd->inventory_data[index]->range;
 			if(sd->inventory_data[index]->script && (pc_has_permission(sd,PC_PERM_USE_ALL_EQUIPMENT) || !itemdb_isNoEquip(sd->inventory_data[index],sd->m))) {
