@@ -4877,7 +4877,7 @@ int32 status_calc_pc_sub(map_session_data* sd, uint8 opt)
 			sd->bonus.long_attack_atk_rate += sc->getSCE(SC_LUXANIMA)->val3;
 		}
 		if (sc->getSCE(SC_STRIKING))
-			sd->bonus.perfect_hit += 20 + 10 * pc_checkskill(sd, SO_STRIKING);
+			sd->bonus.perfect_hit += 20 + 10 * sc->getSCE(SC_STRIKING)->val1;
 
 		if( sc->getSCE( SC_RUSH_QUAKE2 ) ){
 			sd->bonus.short_attack_atk_rate += 5 * sc->getSCE( SC_RUSH_QUAKE2 )->val1;
