@@ -9340,7 +9340,7 @@ bool status_isendure(const block_list& bl, t_tick tick, bool visible)
 	if (const status_change* sc = status_get_sc(&bl); sc != nullptr && !sc->empty()) {
 		// Officially endure also sets endure_tick
 		// However, we have a lot of extra logic for infinite endure, so we use the status change for now
-		if (sc->getSCE(SC_ENDURE) != nullptr)
+		if (sc->getSCE(SC_ENDURE) != nullptr || sc->getSCE(SC_PAIN_KILLER) != nullptr)
 			return true;
 
 		// These status changes don't send "Endure" to the client, but still prevent being stopped
@@ -12437,8 +12437,6 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 			break;
 		case SC_PAIN_KILLER: // Yommy leak need confirm
 			val2 = min((( 200 * val1 ) * status_get_lv(src)) / 150, 1000); // dmg reduction linear. upto a maximum of 1000 [iRO Wiki]
-			if(sc->getSCE(SC_PARALYSIS))
-				sc_start(src,bl, SC_ENDURE, 100, val1, tick); // Start endure for same duration
 			break;
 		case SC_STYLE_CHANGE:
 			tick = INFINITE_TICK; // Infinite duration
