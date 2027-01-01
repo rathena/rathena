@@ -5,6 +5,8 @@
 
 #include <config/core.hpp>
 
+#include <common/random.hpp>
+
 #include "map/pc.hpp"
 
 SkillHipShaker::SkillHipShaker() : SkillImpl(DC_UGLYDANCE) {
@@ -12,8 +14,10 @@ SkillHipShaker::SkillHipShaker() : SkillImpl(DC_UGLYDANCE) {
 
 void SkillHipShaker::applyAdditionalEffects(block_list *src, block_list *target, uint16 skill_lv, t_tick tick, int32 attack_type, enum damage_lv dmg_lv) const {
 #ifdef RENEWAL
-	// !TODO: How does caster's DEX/AGI play a role?
-	status_zap( target, 0, 2 * skill_lv + 10 );
+	// Chance to drain a percentage of the maximum SP, only from players
+	if( target->type == BL_PC && rnd_chance_official<int32>( 20 + 5 * skill_lv, 100 ) ){
+		status_percent_damage( nullptr, target, 0, -( 10 + 2 * skill_lv ), false );
+	}
 #else
 	map_session_data* sd = BL_CAST( BL_PC, src );
 

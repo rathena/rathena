@@ -65,7 +65,7 @@ void map_msg_reload(void);
 #define MAX_NPC_PER_MAP 512
 #define AREA_SIZE battle_config.area_size
 #ifndef DAMAGELOG_SIZE 
-	#define DAMAGELOG_SIZE 20
+	#define DAMAGELOG_SIZE 21
 #endif
 #define LOOTITEM_SIZE 10
 #define MAX_MOBSKILL 50		//Max 128, see mob skill_idx type if need this higher
