@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <map>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -82,6 +83,8 @@ std::unordered_map<int32, std::shared_ptr<s_mob_skill_db>> mob_skill_db; /// Mon
 
 std::unordered_map<uint32, std::shared_ptr<s_item_drop_list>> mob_delayed_drops;
 std::unordered_map<uint32, std::shared_ptr<s_item_drop_list>> mob_looted_drops;
+/// Protects both lists while monsters die on several cores. The items are dropped by the main thread.
+static CoreLock mob_drops_lock;
 MobSummonDatabase mob_summon_db;
 MobChatDatabase mob_chat_db;
 MapDropDatabase map_drop_db;
@@ -3423,14 +3426,22 @@ int32 mob_dead(mob_data *md, block_list *src, int32 type)
 
 		// There are drop items.
 		if (!dlist->items.empty() || !lootlist->items.empty()) {
-			mob_delayed_drops[md->id] = dlist;
-			mob_looted_drops[md->id] = lootlist;
+			{
+				std::lock_guard<CoreLock> lock( mob_drops_lock );
+
+				mob_delayed_drops[md->id] = dlist;
+				mob_looted_drops[md->id] = lootlist;
+			}
 			add_timer(tick + (!battle_config.delay_battle_damage ? 500 : 0), mob_delay_item_drop, md->id, 0);
 		}
 	}
 	// Loot MUST drop!
 	else if (!lootlist->items.empty()) {
-		mob_looted_drops[md->id] = lootlist;
+		{
+			std::lock_guard<CoreLock> lock( mob_drops_lock );
+
+			mob_looted_drops[md->id] = lootlist;
+		}
 		add_timer(tick + (!battle_config.delay_battle_damage ? 500 : 0), mob_delay_item_drop, md->id, 0);
 	}
 

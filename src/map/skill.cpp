@@ -11842,8 +11842,12 @@ int32 skill_delunit(skill_unit* unit)
 
 static std::unordered_map<int32, std::shared_ptr<s_skill_unit_group>> skillunit_group_db; /// Skill unit group DB. Key int32 group_id -> struct s_skill_unit_group*
 
+static CoreLock skillunit_group_lock;
+
 /// Returns the target s_skill_unit_group or nullptr if not found.
 std::shared_ptr<s_skill_unit_group> skill_id2group(int32 group_id) {
+	std::lock_guard<CoreLock> lock( skillunit_group_lock );
+
 	return util::umap_find(skillunit_group_db, group_id);
 }
 
@@ -11855,6 +11859,9 @@ static int32 skill_unit_group_newid = MAX_SKILL; /// Skill Unit Group ID
  */
 static int32 skill_get_new_group_id(void)
 {
+	static CoreLock id_lock;
+	std::lock_guard<CoreLock> lock( id_lock );
+
 	if( skill_unit_group_newid >= MAX_SKILL && skill_id2group(skill_unit_group_newid) == nullptr )
 		return skill_unit_group_newid++;// available
 	{// find next id
@@ -11920,7 +11927,11 @@ std::shared_ptr<s_skill_unit_group> skill_initunitgroup(block_list* src, int32 c
 	ud->skillunits.push_back(group);
 
 	// Stores this new group
-	skillunit_group_db.insert({ group->group_id, group });
+	{
+		std::lock_guard<CoreLock> lock( skillunit_group_lock );
+
+		skillunit_group_db.insert({ group->group_id, group });
+	}
 
 	return group;
 }
@@ -12079,7 +12090,15 @@ int32 skill_delunitgroup_(std::shared_ptr<s_skill_unit_group> group, const char*
 
 	link_group_id = group->link_group_id;
 
-	if (skillunit_group_db.erase(group->group_id) != 1)
+	bool erased;
+
+	{
+		std::lock_guard<CoreLock> lock( skillunit_group_lock );
+
+		erased = skillunit_group_db.erase( group->group_id ) > 0;
+	}
+
+	if( !erased )
 		ShowError("skill_delunitgroup: Group not found! (src_id: %d skill_id: %d)\n", group->src_id, group->skill_id);
 
 	util::vector_erase_if_exists(ud->skillunits, group);
