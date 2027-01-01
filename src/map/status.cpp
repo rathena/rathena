@@ -5329,12 +5329,12 @@ void status_calc_regen(block_list *bl, struct status_data *status, struct regen_
 			val += skill*4 + skill*status->max_hp/500;
 
 		if( (skill=pc_checkskill(sd,TK_HPTIME)) > 0 && sd->state.rest )
-			val += skill*30 + skill*status->max_hp/500;
+			val += skill*30 * (status->vit/50 + 1) + (sd->state.doridori ? 30 : 0);
 		sregen->hp = cap_value(val, 0, SHRT_MAX);
 
 		val = 0;
 		if( (skill=pc_checkskill(sd,TK_SPTIME)) > 0 && sd->state.rest ) {
-			val += skill*3 + skill*status->max_sp/500;
+			val += skill*3 + skill*status->max_sp/500 + (sd->state.doridori ? 3 : 0);
 			if ((skill=pc_checkskill(sd,SL_KAINA)) > 0) // Power up Enjoyable Rest
 				val += (30+10*skill)*val/100;
 		}
@@ -15481,6 +15481,8 @@ static int32 status_natural_heal(block_list* bl, va_list args)
 	if(flag&(RGN_SHP|RGN_SSP) && regen->ssregen &&
 		(vd = status_get_viewdata(bl)) && vd->dead_sit == 2)
 	{ // Apply sitting regen bonus.
+		bool hp_tick = false, sp_tick = false;
+
 		sregen = regen->ssregen;
 		if(flag&(RGN_SHP)) { // Sitting HP regen
 			rate = (int32)(natural_heal_diff_tick * (sregen->rate.hp / 100.));
@@ -15489,6 +15491,7 @@ static int32 status_natural_heal(block_list* bl, va_list args)
 			sregen->tick.hp += rate;
 			while(sregen->tick.hp >= (uint32)battle_config.natural_heal_skill_interval) {
 				sregen->tick.hp -= battle_config.natural_heal_skill_interval;
+				hp_tick = true;
 				if(status_heal(bl, sregen->hp, 0, 3) < sregen->hp) { // Full
 					flag &= ~RGN_SHP;
 					break;
@@ -15502,9 +15505,27 @@ static int32 status_natural_heal(block_list* bl, va_list args)
 			sregen->tick.sp += rate;
 			while(sregen->tick.sp >= (uint32)battle_config.natural_heal_skill_interval) {
 				sregen->tick.sp -= battle_config.natural_heal_skill_interval;
+				sp_tick = true;
 				if(status_heal(bl, 0, sregen->sp, 3) < sregen->sp) { // Full
 					flag &= ~RGN_SSP;
 					break;
+				}
+			}
+		}
+		if (sd && sd->state.rest && sd->state.doridori && (hp_tick || sp_tick)) { // The bonus of /doridori is used up
+			sd->state.doridori = 0;
+			status_calc_regen(bl, status, regen);
+			status_calc_regen_rate(bl, regen, sc);
+			if (uint16 skill_lv = pc_checkskill(sd,TK_SPTIME); sp_tick && skill_lv > 0) {
+				sc_start(bl,bl,skill_get_sc(TK_SPTIME),
+					100,skill_lv,skill_get_time(TK_SPTIME, skill_lv));
+				if (
+					(sd->class_&MAPID_SECONDMASK) == MAPID_STAR_GLADIATOR &&
+					rnd()%10000 < battle_config.sg_angel_skill_ratio
+				) { // Angel of the Sun/Moon/Star
+					clif_feel_hate_reset(sd);
+					pc_resethate(sd);
+					pc_resetfeel(sd);
 				}
 			}
 		}
@@ -15613,20 +15634,9 @@ static int32 status_natural_heal(block_list* bl, va_list args)
 		sregen->tick.sp += (int32)(natural_heal_diff_tick * (sregen->rate.sp /100.));
 		while(sregen->tick.sp >= (uint32)battle_config.natural_heal_skill_interval) {
 			int32 val = sregen->sp;
-			if (sd && sd->state.doridori) {
+			if (sd && sd->state.doridori && !sd->state.rest) {
 				val *= 2;
 				sd->state.doridori = 0;
-				if ((rate = pc_checkskill(sd,TK_SPTIME)))
-					sc_start(bl,bl,skill_get_sc(TK_SPTIME),
-						100,rate,skill_get_time(TK_SPTIME, rate));
-				if (
-					(sd->class_&MAPID_SECONDMASK) == MAPID_STAR_GLADIATOR &&
-					rnd()%10000 < battle_config.sg_angel_skill_ratio
-				) { // Angel of the Sun/Moon/Star
-					clif_feel_hate_reset(sd);
-					pc_resethate(sd);
-					pc_resetfeel(sd);
-				}
 			}
 			sregen->tick.sp -= battle_config.natural_heal_skill_interval;
 			if(status_heal(bl, 0, val, 3) < val)
