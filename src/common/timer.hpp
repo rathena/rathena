@@ -62,6 +62,12 @@ t_tick settick_timer(int32 tid, t_tick tick);
 int32 add_timer_func_list(TimerFunc func, const char* name);
 const char* search_timer_func_list(TimerFunc func);
 
+/// Sets the name of a timer function whose id is a unit. If the server uses several cores, these timers run on the core of the
+/// unit, at the same time as those of the other cores. All other timers run alone in the main thread.
+void add_timer_unit_func( TimerFunc func, const char* name );
+/// Returns the group (see cores.hpp) of a unit or -1, set by the map-server
+extern int32 (*timer_group_func)( int32 id );
+
 unsigned long get_uptime(void);
 
 //transform a timestamp to string

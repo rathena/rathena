@@ -3,11 +3,16 @@
 
 #include "timer.hpp"
 
+#include <array>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include "cbasetypes.hpp"
+#include "cores.hpp"
 #include "db.hpp"
 #include "malloc.hpp"
 #include "nullpo.hpp"
@@ -24,10 +29,21 @@
 const t_tick TIMER_MIN_INTERVAL = 20;
 const t_tick TIMER_MAX_INTERVAL = 1000;
 
-// timers (array)
-static struct TimerData* timer_data = nullptr;
+// timers, in blocks that are never moved, so a core can use a timer while another one adds more of them
+static const int32 TIMER_BLOCK_SIZE = 1024;
+static const int32 TIMER_BLOCK_MAX = 65536;
+static struct{
+	std::array<struct TimerData*, TIMER_BLOCK_MAX> blocks;
+
+	struct TimerData& operator[]( int32 tid ){
+		return this->blocks[tid / TIMER_BLOCK_SIZE][tid % TIMER_BLOCK_SIZE];
+	}
+} timer_data = {};
 static int32 timer_data_max = 0;
-static int32 timer_data_num = 0;
+static std::atomic<int32> timer_data_num{ 0 };
+
+// Protects the list of free timers and the heap while several cores are running
+static CoreLock timer_lock;
 
 // free timers (array)
 static int32* free_timer_list = nullptr;
@@ -59,6 +75,14 @@ struct timer_func_list {
 	TimerFunc func;
 	char* name;
 } *tfl_root = nullptr;
+
+int32 (*timer_group_func)( int32 id ) = nullptr;
+static std::unordered_set<TimerFunc> timer_unit_funcs;
+
+void add_timer_unit_func( TimerFunc func, const char* name ){
+	add_timer_func_list( func, name );
+	timer_unit_funcs.insert( func );
+}
 
 /// Sets the name of a timer function.
 int32 add_timer_func_list(TimerFunc func, const char* name)
@@ -170,8 +194,8 @@ static t_tick tick(void)
 #if defined(TICK_CACHE) && TICK_CACHE > 1
 //////////////////////////////////////////////////////////////////////////
 // tick is cached for TICK_CACHE calls
-static t_tick gettick_cache;
-static int32 gettick_count = 1;
+static CORE_LOCAL t_tick gettick_cache;
+static CORE_LOCAL int32 gettick_count = 1;
 
 t_tick gettick_nocache(void)
 {
@@ -234,12 +258,15 @@ static int32 acquire_timer(void)
 		for (tid = timer_data_num; tid < timer_data_max && timer_data[tid].type; tid++);
 	if (tid >= timer_data_num && tid >= timer_data_max)
 	{// expand timer array
-		timer_data_max += 256;
-		if( timer_data )
-			RECREATE(timer_data, struct TimerData, timer_data_max);
-		else
-			CREATE(timer_data, struct TimerData, timer_data_max);
-		memset(timer_data + (timer_data_max - 256), 0, sizeof(struct TimerData)*256);
+		size_t block = timer_data_max / TIMER_BLOCK_SIZE;
+
+		if( block >= timer_data.blocks.size() ){
+			ShowFatalError( "acquire_timer: Too many timers (%d)\n", timer_data_max );
+			exit( EXIT_FAILURE );
+		}
+
+		CREATE( timer_data.blocks[block], struct TimerData, TIMER_BLOCK_SIZE );
+		timer_data_max += TIMER_BLOCK_SIZE;
 	}
 
 	if( tid >= timer_data_num )
@@ -254,6 +281,7 @@ int32 add_timer(t_tick tick, TimerFunc func, int32 id, intptr_t data)
 {
 	int32 tid;
 
+	timer_lock.lock();
 	tid = acquire_timer();
 	timer_data[tid].tick     = tick;
 	timer_data[tid].func     = func;
@@ -262,6 +290,7 @@ int32 add_timer(t_tick tick, TimerFunc func, int32 id, intptr_t data)
 	timer_data[tid].type     = TIMER_ONCE_AUTODEL;
 	timer_data[tid].interval = 1000;
 	push_timer_heap(tid);
+	timer_lock.unlock();
 
 	return tid;
 }
@@ -278,6 +307,7 @@ int32 add_timer_interval(t_tick tick, TimerFunc func, int32 id, intptr_t data, i
 		return INVALID_TIMER;
 	}
 
+	timer_lock.lock();
 	tid = acquire_timer();
 	timer_data[tid].tick     = tick;
 	timer_data[tid].func     = func;
@@ -286,6 +316,7 @@ int32 add_timer_interval(t_tick tick, TimerFunc func, int32 id, intptr_t data, i
 	timer_data[tid].type     = TIMER_INTERVAL;
 	timer_data[tid].interval = interval;
 	push_timer_heap(tid);
+	timer_lock.unlock();
 
 	return tid;
 }
@@ -331,24 +362,40 @@ t_tick settick_timer(int32 tid, t_tick tick)
 {
 	size_t i;
 
+	if( tick == -1 )
+		tick = 0;// add 1ms to avoid the error value -1
+
+	if( timer_data[tid].type & TIMER_REMOVE_HEAP ){
+		// It has expired already, but it is still waiting for its turn or it is running. Just start it again.
+		timer_data[tid].type &= ~TIMER_REMOVE_HEAP;
+		timer_data[tid].tick = tick;
+		timer_lock.lock();
+		push_timer_heap( tid );
+		timer_lock.unlock();
+		return tick;
+	}
+
+	timer_lock.lock();
+
 	// search timer position
 	ARR_FIND(0, BHEAP_LENGTH(timer_heap), i, BHEAP_DATA(timer_heap)[i] == tid);
 	if( i == BHEAP_LENGTH(timer_heap) )
 	{
+		timer_lock.unlock();
 		ShowError("settick_timer: no such timer %d (%p(%s))\n", tid, timer_data[tid].func, search_timer_func_list(timer_data[tid].func));
 		return -1;
 	}
 
-	if( tick == -1 )
-		tick = 0;// add 1ms to avoid the error value -1
-
-	if( timer_data[tid].tick == tick )
+	if( timer_data[tid].tick == tick ){
+		timer_lock.unlock();
 		return tick;// nothing to do, already in propper position
+	}
 
 	// pop and push adjusted timer
 	BHEAP_POPINDEX(timer_heap, i, DIFFTICK_MINTOPCMP);
 	timer_data[tid].tick = tick;
 	BHEAP_PUSH(timer_heap, tid, DIFFTICK_MINTOPCMP);
+	timer_lock.unlock();
 	return tick;
 }
 
@@ -357,6 +404,128 @@ struct s_timer_metric timer_metric = {};
 /// Returns the number of active timers.
 size_t timer_count( void ){
 	return BHEAP_LENGTH( timer_heap );
+}
+
+/// Executes an expired timer that was removed from the heap.
+/// @param metric: Gets the statistics
+static void run_timer( int32 tid, t_tick tick, struct s_timer_metric& metric ){
+	if( timer_data[tid].func )
+	{
+		TimerFunc func = timer_data[tid].func;
+		t_tick start = metric.enabled ? gettick_nocache() : 0;
+
+		if( DIFF_TICK( timer_data[tid].tick, tick ) < -1000 )
+			// timer was delayed for more than 1 second, use current tick instead
+			timer_data[tid].func(tid, tick, timer_data[tid].id, timer_data[tid].data);
+		else
+			timer_data[tid].func(tid, timer_data[tid].tick, timer_data[tid].id, timer_data[tid].data);
+
+		if( metric.enabled ){
+			t_tick duration = gettick_nocache() - start;
+
+			metric.run++;
+			if( duration > metric.slowest_time ){
+				metric.slowest_time = duration;
+				metric.slowest = func;
+			}
+		}
+	}
+
+	// in the case the function didn't change anything...
+	if( timer_data[tid].type & TIMER_REMOVE_HEAP )
+	{
+		timer_data[tid].type &= ~TIMER_REMOVE_HEAP;
+
+		timer_lock.lock();
+
+		switch( timer_data[tid].type )
+		{
+		default:
+		case TIMER_ONCE_AUTODEL:
+			timer_data[tid].type = 0;
+			if (free_timer_list_pos >= free_timer_list_max) {
+				free_timer_list_max += 256;
+				RECREATE(free_timer_list,int32,free_timer_list_max);
+				memset(free_timer_list + (free_timer_list_max - 256), 0, 256 * sizeof(int32));
+			}
+			free_timer_list[free_timer_list_pos++] = tid;
+		break;
+		case TIMER_INTERVAL:
+			if( DIFF_TICK(timer_data[tid].tick, tick) < -1000 )
+				timer_data[tid].tick = tick + timer_data[tid].interval;
+			else
+				timer_data[tid].tick += timer_data[tid].interval;
+			push_timer_heap(tid);
+		break;
+		}
+
+		timer_lock.unlock();
+	}
+}
+
+/// Executes the timers that have expired so far. Those of units run on the core of the unit, all others afterwards on the main
+/// thread. The timers of each core are executed in the same order as with a single core.
+static void run_timers_cores( t_tick tick ){
+	// Less work than this is done faster without waking up the other cores
+	const size_t MIN_UNIT_TIMERS = 16;
+	static std::vector<int32> expired, server_timers;
+	static CoreWork<int32> unit_timers;
+	static std::array<struct s_timer_metric, MAX_CORES> metrics;
+
+	expired.clear();
+	server_timers.clear();
+	unit_timers.clear();
+
+	while( BHEAP_LENGTH( timer_heap ) ){
+		int32 tid = BHEAP_PEEK( timer_heap );
+
+		if( DIFF_TICK( timer_data[tid].tick, tick ) > 0 ){
+			break;
+		}
+
+		BHEAP_POP( timer_heap, DIFFTICK_MINTOPCMP );
+		timer_data[tid].type |= TIMER_REMOVE_HEAP;
+		expired.push_back( tid );
+
+		int32 group = timer_unit_funcs.find( timer_data[tid].func ) != timer_unit_funcs.end() ? timer_group_func( timer_data[tid].id ) : -1;
+
+		if( group >= 0 ){
+			unit_timers.add( group, tid );
+		}else{
+			server_timers.push_back( tid );
+		}
+	}
+
+	if( unit_timers.size() < MIN_UNIT_TIMERS ){
+		unit_timers.clear();
+		server_timers.swap( expired );
+	}else{
+		for( struct s_timer_metric& metric : metrics ){
+			metric = {};
+			metric.enabled = timer_metric.enabled;
+		}
+
+		unit_timers.run( [tick]( int32 tid ){
+			// Another timer could have restarted it
+			if( timer_data[tid].type & TIMER_REMOVE_HEAP ){
+				run_timer( tid, tick, metrics[core_id] );
+			}
+		} );
+
+		for( const struct s_timer_metric& metric : metrics ){
+			timer_metric.run += metric.run;
+			if( metric.slowest_time > timer_metric.slowest_time ){
+				timer_metric.slowest_time = metric.slowest_time;
+				timer_metric.slowest = metric.slowest;
+			}
+		}
+	}
+
+	for( int32 tid : server_timers ){
+		if( timer_data[tid].type & TIMER_REMOVE_HEAP ){
+			run_timer( tid, tick, timer_metric );
+		}
+	}
 }
 
 /// Executes all expired timers.
@@ -377,58 +546,16 @@ t_tick do_timer(t_tick tick)
 		if( diff > 0 )
 			break; // no more expired timers to process
 
+		if( timer_group_func != nullptr && cores_count() > 1 ){
+			run_timers_cores( tick );
+			continue;
+		}
+
 		// remove timer
 		BHEAP_POP(timer_heap, DIFFTICK_MINTOPCMP);
 		timer_data[tid].type |= TIMER_REMOVE_HEAP;
 
-		if( timer_data[tid].func )
-		{
-			TimerFunc func = timer_data[tid].func;
-			t_tick start = timer_metric.enabled ? gettick_nocache() : 0;
-
-			if( diff < -1000 )
-				// timer was delayed for more than 1 second, use current tick instead
-				timer_data[tid].func(tid, tick, timer_data[tid].id, timer_data[tid].data);
-			else
-				timer_data[tid].func(tid, timer_data[tid].tick, timer_data[tid].id, timer_data[tid].data);
-
-			if( timer_metric.enabled ){
-				t_tick duration = gettick_nocache() - start;
-
-				timer_metric.run++;
-				if( duration > timer_metric.slowest_time ){
-					timer_metric.slowest_time = duration;
-					timer_metric.slowest = func;
-				}
-			}
-		}
-
-		// in the case the function didn't change anything...
-		if( timer_data[tid].type & TIMER_REMOVE_HEAP )
-		{
-			timer_data[tid].type &= ~TIMER_REMOVE_HEAP;
-
-			switch( timer_data[tid].type )
-			{
-			default:
-			case TIMER_ONCE_AUTODEL:
-				timer_data[tid].type = 0;
-				if (free_timer_list_pos >= free_timer_list_max) {
-					free_timer_list_max += 256;
-					RECREATE(free_timer_list,int32,free_timer_list_max);
-					memset(free_timer_list + (free_timer_list_max - 256), 0, 256 * sizeof(int32));
-				}
-				free_timer_list[free_timer_list_pos++] = tid;
-			break;
-			case TIMER_INTERVAL:
-				if( DIFF_TICK(timer_data[tid].tick, tick) < -1000 )
-					timer_data[tid].tick = tick + timer_data[tid].interval;
-				else
-					timer_data[tid].tick += timer_data[tid].interval;
-				push_timer_heap(tid);
-			break;
-			}
-		}
+		run_timer( tid, tick, timer_metric );
 	}
 
 	return cap_value(diff, TIMER_MIN_INTERVAL, TIMER_MAX_INTERVAL);
@@ -557,7 +684,16 @@ void timer_final(void)
 		aFree(tfl);
 	}
 
-	if (timer_data) aFree(timer_data);
+	timer_unit_funcs.clear();
+
+	for( struct TimerData*& block : timer_data.blocks ){
+		if( block != nullptr ){
+			aFree( block );
+			block = nullptr;
+		}
+	}
+	timer_data_max = 0;
+	timer_data_num = 0;
 	BHEAP_CLEAR(timer_heap);
 	if (free_timer_list) aFree(free_timer_list);
 }
