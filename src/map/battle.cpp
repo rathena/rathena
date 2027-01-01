@@ -2680,6 +2680,11 @@ static int32 battle_range_type(const block_list* src, const block_list* target, 
 			// When monsters use Arrow Shower or Bomb, it is always short range
 			if (src->type == BL_MOB)
 				return BF_SHORT;
+#ifdef RENEWAL
+			// Renewal changes Bomb to melee physical damage
+			if (skill_id == AM_DEMONSTRATION)
+				return BF_SHORT;
+#endif
 			break;
 #ifdef RENEWAL
 		case KN_BRANDISHSPEAR:
@@ -4799,11 +4804,6 @@ static void battle_calc_defense_reduction( Damage* wd, block_list* src, block_li
 		if(def2 < 1)
 			def2 = 1;
 	}
-
-#ifdef RENEWAL
-	if (skill_id == AM_ACIDTERROR)
-		def2 = 0; // Ignore only status defense.
-#endif
 
 	//Damage reduction based on vitality
 	if (tsd) {	//Sd vit-eq
