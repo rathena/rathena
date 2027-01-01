@@ -4669,8 +4669,6 @@ int32 status_calc_pc_sub(map_session_data* sd, uint8 opt)
 		sd->castrate = 0;
 	if(sd->hprecov_rate < 0)
 		sd->hprecov_rate = 0;
-	if(sd->sprecov_rate < 0)
-		sd->sprecov_rate = 0;
 
 	// Anti-element and anti-race
 	if((skill=pc_checkskill(sd,CR_TRUST))>0)
@@ -5283,20 +5281,19 @@ void status_calc_regen(block_list *bl, struct status_data *status, struct regen_
 	regen->hp = cap_value(val, reg_flag, SHRT_MAX);
 
 	val = 1 + (status->int_/6) + (status->max_sp/100);
+
+	// Equipment and Meditatio are added together
+	if( sd != nullptr )
+		val += val * (sd->sprecov_rate - 100 + 3 * pc_checkskill(sd, HP_MEDITATIO)) / 100;
+
+	// Not increased by the bonuses above
 	if( status->int_ >= 120 )
 		val += ((status->int_-120) / 2) + 4;
-
-	if( sd && sd->sprecov_rate != 100 )
-		val = val*sd->sprecov_rate/100;
 
 	regen->sp = cap_value(val, reg_flag, SHRT_MAX);
 
 	if( sd ) {
 		struct regen_data_sub *sregen;
-		if( (skill=pc_checkskill(sd,HP_MEDITATIO)) > 0 ) {
-			val = regen->sp*(100+3*skill)/100;
-			regen->sp = cap_value(val, 1, SHRT_MAX);
-		}
 		// Only players have skill/sitting skill regen for now.
 		sregen = regen->sregen;
 
