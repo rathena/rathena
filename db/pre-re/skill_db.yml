@@ -21072,7 +21072,7 @@ Body:
     HitCount: 1
     SplashArea: 7
     AfterCastActDelay: 500
-    Duration1: 3000
+    Duration1: 5000
     Cooldown: 3000
     Requires:
       SpCost: 45

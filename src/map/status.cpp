@@ -7685,7 +7685,7 @@ static int16 status_calc_flee(block_list *bl, status_change *sc, int32 flee)
 	if(sc->getSCE(SC_PARALYSE) && sc->getSCE(SC_PARALYSE)->val3 == 1)
 		flee -= flee * 10 / 100;
 	if(sc->getSCE(SC_INFRAREDSCAN))
-		flee -= flee * 30 / 100;
+		flee -= flee * 20 / 100;
 	if( sc->getSCE(SC__LAZINESS) )
 		flee -= flee * sc->getSCE(SC__LAZINESS)->val3 / 100;
 	if( sc->getSCE(SC_GLOOMYDAY) )
