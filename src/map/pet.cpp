@@ -2013,6 +2013,8 @@ void pet_lootitem_drop( pet_data& pd, map_session_data* sd ){
 	pd.ud.canact_tick = gettick()+10000;	//prevent picked up during 10*1000ms
 
 	if( !dlist->items.empty() ){
+		cores_alone();
+
 		pet_delayed_drops[pd.id] = dlist;
 
 		add_timer( gettick() + 500, pet_delay_item_drop, pd.id, 0 );

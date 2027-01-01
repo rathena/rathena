@@ -2265,6 +2265,8 @@ void map_deliddb(block_list *bl)
 int32 map_quit(map_session_data *sd) {
 	int32 i;
 
+	cores_alone();
+
 	if (sd->state.keepshop == false) { // Close vending/buyingstore
 		if (sd->state.vending)
 			vending_closevending(sd);

@@ -1435,6 +1435,11 @@ int32 unit_warp(block_list *bl,int16 m,int16 x,int16 y,clr_type type)
 	if(bl->prev==nullptr || !ud)
 		return 1;
 
+	// The other map can belong to another core
+	if( m >= 0 && m != bl->m ){
+		cores_alone();
+	}
+
 	if (type == CLR_DEAD)
 		// Type 1 is invalid, since you shouldn't warp a bl with the "death"
 		// animation, it messes up with unit_remove_map! [Skotlex]
@@ -3917,6 +3922,11 @@ int32 unit_free(block_list *bl, clr_type clrtype)
 	struct unit_data *ud = unit_bl2ud( bl );
 
 	nullpo_ret(ud);
+
+	// Everything except monsters is known by things that do not belong to this map
+	if( bl->type != BL_MOB ){
+		cores_alone();
+	}
 
 	FreeBlockLock freeLock;
 

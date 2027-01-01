@@ -10287,6 +10287,8 @@ bool status_change_start(block_list* src, block_list* bl, sc_type type, int32 ra
 #endif
 	entry->flag = flag;
 
+	cores_alone();
+
 	int32 index = delay_status_index++;
 	delay_status.insert({ index, entry });
 

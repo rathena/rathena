@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include <common/cbasetypes.hpp>
+#include <common/cores.hpp>
 #include <common/malloc.hpp>
 #include <common/nullpo.hpp>
 #include <common/random.hpp>
@@ -1301,6 +1302,9 @@ int32 party_share_loot(struct party_data* p, map_session_data* sd, struct item* 
 	int32 i;
 
 	if (p && p->party.item&2 && (first_charid || !(battle_config.party_share_type&1))) {
+		// Whose turn it is belongs to the party, which can pick up items on several maps at once
+		cores_alone();
+
 		//item distribution to party members.
 		if (battle_config.party_share_type&2) { // Round Robin
 			TBL_PC* psd;

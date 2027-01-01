@@ -4490,6 +4490,9 @@ int32 skill_castend_nodamage_id (block_list *src, block_list *bl, uint16 skill_i
 	case GD_EMERGENCYCALL:
 	case GD_ITEMEMERGENCYCALL:
 		{
+			// The members can be everywhere
+			cores_alone();
+
 			int8 dx[9] = {-1, 1, 0, 0,-1, 1,-1, 1, 0};
 			int8 dy[9] = { 0, 0, 1,-1, 1,-1,-1, 1, 0};
 			uint8 j = 0, calls = 0, called = 0;

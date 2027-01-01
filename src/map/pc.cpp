@@ -6949,6 +6949,12 @@ enum e_setpos pc_setpos(map_session_data* sd, uint16 mapindex, int32 x, int32 y,
 	status_change *sc = status_get_sc(sd);
 
 	sd->state.changemap = (sd->mapindex != mapindex);
+
+	// The other map can belong to another core
+	if( sd->state.changemap ){
+		cores_alone();
+	}
+
 	sd->state.warping = 1;
 	sd->state.workinprogress = WIP_DISABLE_NONE;
 	sd->state.mail_writing = false;
@@ -7119,8 +7125,11 @@ enum e_setpos pc_setpos(map_session_data* sd, uint16 mapindex, int32 x, int32 y,
 	} else if(sd->state.active) //Tag player for rewarping after map-loading is done. [Skotlex]
 		sd->state.rewarp = 1;
 
-	sd->mapindex = mapindex;
-	sd->m = m;
+	// Other cores read the map of the members of a party
+	if( sd->m != m || sd->mapindex != mapindex ){
+		sd->mapindex = mapindex;
+		sd->m = m;
+	}
 	sd->x = sd->ud.to_x = x;
 	sd->y = sd->ud.to_y = y;
 

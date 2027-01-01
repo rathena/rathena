@@ -4190,6 +4190,9 @@ void run_script(struct script_code *rootscript, int32 pos, int32 rid, int32 oid)
 	if( rootscript == nullptr || pos < 0 )
 		return;
 
+	// A script can do everything everywhere
+	cores_alone();
+
 	// TODO In jAthena, this function can take over the pending script in the player. [FlavioJS]
 	//      It is unclear how that can be triggered, so it needs the be traced/checked in more detail.
 	// NOTE At the time of this change, this function wasn't capable of taking over the script state because st->scriptroot was never set.

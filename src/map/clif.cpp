@@ -3061,6 +3061,8 @@ static void clif_inventoryEnd( map_session_data *sd, e_inventory_type type ){
 void clif_inventorylist( map_session_data *sd ){
 	nullpo_retv( sd );
 
+	cores_alone();
+
 #if PACKETVER_RE_NUM >= 20180912 || PACKETVER_ZERO_NUM >= 20180919 || PACKETVER_MAIN_NUM >= 20181002
 	e_inventory_type type = INVTYPE_INVENTORY;
 
@@ -3156,6 +3158,8 @@ void clif_equiplist( map_session_data *sd ){
 }
 
 void clif_storagelist( map_session_data* sd, const struct item* items, int32 items_length, const char *storename ){
+	cores_alone();
+
 #if PACKETVER_RE_NUM >= 20180912 || PACKETVER_ZERO_NUM >= 20180919 || PACKETVER_MAIN_NUM >= 20181002
 	e_inventory_type type = INVTYPE_STORAGE;
 
@@ -3241,6 +3245,8 @@ void clif_storagelist( map_session_data* sd, const struct item* items, int32 ite
 
 void clif_cartlist( map_session_data *sd ){
 	nullpo_retv( sd );
+
+	cores_alone();
 
 #if PACKETVER_RE_NUM >= 20180912 || PACKETVER_ZERO_NUM >= 20180919 || PACKETVER_MAIN_NUM >= 20181002
 	e_inventory_type type = INVTYPE_CART;
