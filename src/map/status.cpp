@@ -8250,7 +8250,6 @@ static int16 status_calc_aspd(block_list *bl, status_change *sc, bool fixed)
 		enum sc_type sc_val;
 
 		if (!sc->getSCE(SC_QUAGMIRE)) {
-			// !TODO: How does Two-Hand Quicken, Adrenaline Rush, and Spear quick change? (+10%)
 			if (bonus < 7 && (sc->getSCE(SC_TWOHANDQUICKEN) || sc->getSCE(SC_ONEHAND) || sc->getSCE(SC_MERC_QUICKEN) || sc->getSCE(SC_ADRENALINE) || sc->getSCE(SC_SPEARQUICKEN)))
 				bonus = 7;
 			else if (bonus < 6 && sc->getSCE(SC_ADRENALINE2))
@@ -8358,6 +8357,14 @@ static int16 status_calc_aspd(block_list *bl, status_change *sc, bool fixed)
 		uint8 skill_lv;
 
 		if (sd) {
+			// These also reduce the delay after attack by 10%, on top of the fixed bonus
+			if (sc->hasSCE(SC_TWOHANDQUICKEN))
+				bonus += 10;
+			if (sc->hasSCE(SC_ADRENALINE))
+				bonus += 10;
+			if (sc->hasSCE(SC_SPEARQUICKEN))
+				bonus += 10;
+
 			if ((skill_lv = pc_checkskill(sd, BA_MUSICALLESSON)) > 0)
 				bonus += skill_lv;
 			if ((skill_lv = pc_checkskill(sd, RG_PLAGIARISM)) > 0)
