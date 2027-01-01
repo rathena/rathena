@@ -10643,14 +10643,16 @@ void skill_weaponrefine( map_session_data& sd, int32 idx ){
 				return;
 			}
 
-			int32 per = ( cost->chance / 100 );
+			// Success chance in 0.1% steps
+			int32 per = cost->chance / 10;
+
 			if( sd.class_&JOBL_THIRD )
-				per += 10;
-			else
-				per += (((int32)sd.status.job_level)-50)/2; //Updated per the new kro descriptions. [Skotlex]
+				per += 100;
+			else if( sd.status.job_level > 50 )
+				per += ( static_cast<int32>( sd.status.job_level ) - 50 ) * 5; // +0.5% for each job level above 50
 
 			pc_delitem(&sd, i, 1, 0, 0, LOG_TYPE_OTHER);
-			if (per > rnd() % 100) {
+			if( rnd_chance_official<int32>( per, 1000 ) ){
 				int32 ep=0;
 				log_pick_pc(&sd, LOG_TYPE_OTHER, -1, item);
 				item->refine++;
