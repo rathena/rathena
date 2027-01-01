@@ -13004,9 +13004,11 @@ bool skill_produce_mix(map_session_data *sd, uint16 skill_id, t_itemid nameid, i
 				}
 				if (battle_config.pp_rate != 100)
 					make_per = make_per * battle_config.pp_rate / 100;
+#ifndef RENEWAL
 				// Baby classes receive a 30% penalty for these skills
 				if (sd->class_&JOBL_BABY)
 					make_per = (make_per * 70) / 100;
+#endif
 				break;
 			case SA_CREATECON: // Elemental Converter Creation
 				make_per = 100000; // should be 100% success rate
@@ -13227,9 +13229,11 @@ bool skill_produce_mix(map_session_data *sd, uint16 skill_id, t_itemid nameid, i
 		else if (pc_search_inventory(sd,ITEMID_ANVIL) > -1)          make_per+= 0; // Anvil: +0
 		if (battle_config.wp_rate != 100)
 			make_per = make_per * battle_config.wp_rate / 100;
+#ifndef RENEWAL
 		// Baby classes receive a 30% penalty when the target item is a weapon
 		if (sd->class_&JOBL_BABY)
 			make_per = (make_per * 70) / 100;
+#endif
 	}
 
 	if (make_per < 1) make_per = 1;
