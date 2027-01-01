@@ -1744,7 +1744,8 @@ void guild_skillup(map_session_data* sd, uint16 skill_id) {
 
 	if( g->guild.skill_point > 0 &&
 		g->guild.skill[idx].id != 0 &&
-		g->guild.skill[idx].lv < max )
+		g->guild.skill[idx].lv < max &&
+		guild_check_skill_require( g->guild, skill_id ) )
 		intif_guild_skillup(g->guild.guild_id, skill_id, sd->status.account_id, max);
 }
 
