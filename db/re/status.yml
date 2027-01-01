@@ -493,6 +493,7 @@ Body:
     Fail:
       Speedup1: true
     EndOnStart:
+      Adoramus: true
       Cartboost: true
       Gn_Cartboost: true
       Increaseagi: true
