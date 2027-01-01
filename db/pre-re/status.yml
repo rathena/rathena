@@ -3470,8 +3470,6 @@ Body:
       NoClearance: true
       NoSave: true
       StopAttacking: true
-    CalcFlags:
-      Speed: true
   - Status: Stealthfield_Master
     Icon: EFST_STEALTHFIELD_MASTER
     CalcFlags:

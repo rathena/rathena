@@ -3581,8 +3581,6 @@ Body:
   - Status: Stealthfield
     Icon: EFST_STEALTHFIELD
     DurationLookup: NC_STEALTHFIELD
-    CalcFlags:
-      Speed: true
     Flags:
       DisplayPc: true
       OnTouch: true

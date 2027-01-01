@@ -8109,8 +8109,6 @@ static uint16 status_calc_speed(block_list *bl, status_change *sc, int32 speed)
 				val = max( val, sc->getSCE(SC_MARSHOFABYSS)->val3 );
 			if( sc->getSCE(SC_CAMOUFLAGE) && sc->getSCE(SC_CAMOUFLAGE)->val1 > 2 )
 				val = max( val, 25 * (5 - sc->getSCE(SC_CAMOUFLAGE)->val1) );
-			if( sc->getSCE(SC_STEALTHFIELD) )
-				val = max( val, 20 );
 			if( sc->getSCE(SC__LAZINESS) )
 				val = max( val, 25 );
 			if( sc->getSCE(SC_ROCK_CRUSHER_ATK) )
