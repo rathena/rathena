@@ -337,7 +337,8 @@ because it does not necessarily require PvP mode to be set.
 
 Enables Guild vs. Guild mode on a map and applies the corresponding damage adjustments.
 'gvg_noparty' will ignore party alliances.
-'gvg_castle' marks a guild castle. GvG mode will be active only during the War of Emperium.
+'gvg_castle' marks a guild castle. GvG mode is not enabled by this flag, the castle scripts
+turn it on and off with 'gvgon' and 'gvgoff' ('gvgon3' and 'gvgoff3' for 'gvg_te_castle').
 'gvg_dungeon' marks a guild dungeon. Players will be warped out after two deaths.
 'gvg_te' and 'gvg_te_castle' marks a WOE:TE area and special restrictions are applied.
 

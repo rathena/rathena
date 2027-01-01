@@ -6129,6 +6129,14 @@ int32 npc_reload(void) {
 	//Re-read the NPC Script Events cache.
 	npc_read_event_script();
 
+	// Restart a running WoE, because the GvG flags and the Emperiums have been removed
+	if (agit_flag)
+		npc_event_runall(script_config.agit_start_event_name);
+	if (agit2_flag)
+		npc_event_runall(script_config.agit_start2_event_name);
+	if (agit3_flag)
+		npc_event_runall(script_config.agit_start3_event_name);
+
 	/* refresh guild castle flags on both woe setups */
 	npc_event_doall( script_config.agit_init_event_name );
 	npc_event_doall( script_config.agit_init2_event_name );

@@ -2396,7 +2396,7 @@ int32 guild_castledatasave(int32 castle_id, int32 index, int32 value) {
 	}
 
 	switch (index) {
-	case CD_GUILD_ID: // The castle's owner has changed? Update or remove Guardians too. [Skotlex]
+	case CD_GUILD_ID: // The castle's owner has changed? Update Guardians too. [Skotlex]
 	{
 		int32 i;
 		gc->guild_id = value;
@@ -2491,11 +2491,7 @@ int32 guild_castledataloadack(int32 len, struct guild_castle *gc) {
 	for( i = n-1; i >= 0 && !(gc[i].guild_id); --i );
 	ev = i; // offset of castle or -1
 
-	if( ev < 0 ) { //No castles owned, invoke OnAgitInit as it is.
-		npc_event_doall( script_config.agit_init_event_name );
-		npc_event_doall( script_config.agit_init2_event_name );
-		npc_event_doall( script_config.agit_init3_event_name );
-	} else // load received castles into memory, one by one
+	// load received castles into memory, one by one
 	for( i = 0; i < n; i++, gc++ ) {
 		std::shared_ptr<guild_castle> c = castle_db.find(gc->castle_id);
 
@@ -2522,6 +2518,13 @@ int32 guild_castledataloadack(int32 len, struct guild_castle *gc) {
 			}
 		}
 	}
+
+	if( ev < 0 ) { //No castles owned, invoke OnAgitInit as it is.
+		npc_event_doall( script_config.agit_init_event_name );
+		npc_event_doall( script_config.agit_init2_event_name );
+		npc_event_doall( script_config.agit_init3_event_name );
+	}
+
 	ShowStatus("Received '" CL_WHITE "%d" CL_RESET "' guild castles from char-server.\n", n);
 	return 0;
 }

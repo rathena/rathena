@@ -8,13 +8,15 @@
 //============================================================
 
 // This npc call the duplicate of pop_mission_TE npc in order to spawn the mobs mission.
+// It is called by the castle when WOE TE starts and ends.
 -	script	#popswitch	-1,{
-OnInit:
-	if (strnpcinfo(4) == "") end;
-	if (agitcheck3() == 1)
+OnAgitInit3:
+	.@map$ = strnpcinfo(4);
+	if (.@map$ == "") end;
+	sleep 1;// The WoE controller uses the same event to start WoE.
+	// Castles without an owner also get missions when the server starts during WoE.
+	if (agitcheck3() && !getcastledata(.@map$,CD_GUILD_ID))
 		donpcevent strnpcinfo(0) + "::OnCommandOn";
-	else
-		donpcevent strnpcinfo(0) + "::OnReset";
 	end;
 
 OnCommandOn:
@@ -53,9 +55,10 @@ OnMyMobDead:
 	}
 	end;
 
-OnTimer12000:
+OnTimer120000:
 	stopnpctimer;
 OnCommandOn:
+	if (mobcount( strnpcinfo(4),strnpcinfo(0) +"::OnMyMobDead" )) end;
 	callsub S_Coord, .@item_id, .@mob_id, .@coord;
 	monster strnpcinfo(4), rand( .@coord[0],.@coord[1] ), rand( .@coord[2],.@coord[3] ),"--ja--",.@mob_id,1,strnpcinfo(0) + "::OnMyMobDead";
 	end;
