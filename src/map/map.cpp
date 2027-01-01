@@ -5512,7 +5512,7 @@ bool MapServer::initialize( int32 argc, char *argv[] ){
 
 	map_readallmaps();
 
-	add_timer_func_list(map_clearflooritem_timer, "map_clearflooritem_timer");
+	add_timer_unit_func(map_clearflooritem_timer, "map_clearflooritem_timer");
 	add_timer_func_list(map_removemobs_timer, "map_removemobs_timer");
 	
 	map_do_init_msg();

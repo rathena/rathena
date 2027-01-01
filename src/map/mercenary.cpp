@@ -944,7 +944,7 @@ uint64 MercenaryDatabase::parseBodyNode(const ryml::NodeRef& node) {
 void do_init_mercenary(void){
 	mercenary_db.load();
 
-	add_timer_func_list(merc_contract_end, "merc_contract_end");
+	add_timer_unit_func(merc_contract_end, "merc_contract_end");
 }
 
 /**

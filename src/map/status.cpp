@@ -15657,7 +15657,7 @@ static int32 status_natural_heal(block_list* bl, va_list args)
 static TIMER_FUNC(status_natural_heal_timer){
 	natural_heal_diff_tick = DIFF_TICK(tick,natural_heal_prev_tick);
 	natural_heal_prev_tick = tick;
-	map_foreachregen(status_natural_heal);
+	map_foreachregen_core(status_natural_heal);
 	return 0;
 }
 
@@ -16493,9 +16493,9 @@ void do_init_status(void) {
 
 	add_timer_func_list(status_change_start_timer, "status_change_start_timer");
 
-	add_timer_func_list(status_change_timer,"status_change_timer");
+	add_timer_unit_func(status_change_timer,"status_change_timer");
 	add_timer_func_list(status_natural_heal_timer,"status_natural_heal_timer");
-	add_timer_func_list(status_clear_lastEffect_timer, "status_clear_lastEffect_timer");
+	add_timer_unit_func(status_clear_lastEffect_timer, "status_clear_lastEffect_timer");
 	initDummyData();
 	status_readdb();
 	natural_heal_prev_tick = gettick();

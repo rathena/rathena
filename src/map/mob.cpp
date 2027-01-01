@@ -2461,7 +2461,7 @@ static int32 mob_ai_sub_lazy(mob_data *md, va_list args)
  * Negligent processing for mob outside PC field of view   (interval timer function)
  *------------------------------------------*/
 static TIMER_FUNC(mob_ai_lazy){
-	map_foreachmob(mob_ai_sub_lazy,tick);
+	map_foreachmob_core(mob_ai_sub_lazy,tick);
 	return 0;
 }
 
@@ -2471,9 +2471,9 @@ static TIMER_FUNC(mob_ai_lazy){
 static TIMER_FUNC(mob_ai_hard){
 
 	if (battle_config.mob_ai&0x20)
-		map_foreachmob(mob_ai_sub_lazy,tick);
+		map_foreachmob_core(mob_ai_sub_lazy,tick);
 	else
-		map_foreachpc(mob_ai_sub_foreachclient,tick);
+		map_foreachpc_core(mob_ai_sub_foreachclient,tick);
 
 	return 0;
 }
@@ -7361,16 +7361,16 @@ void mob_clear_spawninfo()
 void do_init_mob(void){
 	mob_db_load(false);
 
-	add_timer_func_list(mob_delayspawn,"mob_delayspawn");
+	add_timer_unit_func(mob_delayspawn,"mob_delayspawn");
 	add_timer_func_list(mob_delay_item_drop,"mob_delay_item_drop");
 	add_timer_func_list(mob_ai_hard,"mob_ai_hard");
 	add_timer_func_list(mob_ai_lazy,"mob_ai_lazy");
-	add_timer_func_list(mob_timer_delete,"mob_timer_delete");
+	add_timer_unit_func(mob_timer_delete,"mob_timer_delete");
 	add_timer_func_list(mob_spawn_guardian_sub,"mob_spawn_guardian_sub");
-	add_timer_func_list(mob_respawn,"mob_respawn");
+	add_timer_unit_func(mob_respawn,"mob_respawn");
 	add_timer_func_list(mvptomb_delayspawn,"mvptomb_delayspawn");
-	add_timer_func_list(mob_attacked, "mob_attacked");
-	add_timer_func_list(mob_norm_attacked, "mob_norm_attacked");
+	add_timer_unit_func(mob_attacked, "mob_attacked");
+	add_timer_unit_func(mob_norm_attacked, "mob_norm_attacked");
 	add_timer_interval(gettick()+MIN_MOBTHINKTIME,mob_ai_hard,0,0,MIN_MOBTHINKTIME);
 	add_timer_interval(gettick()+MIN_MOBTHINKTIME*10,mob_ai_lazy,0,0,MIN_MOBTHINKTIME*10);
 }

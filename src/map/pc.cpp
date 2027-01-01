@@ -16139,15 +16139,15 @@ void do_init_pc(void) {
 #endif
 	captcha_db.load();
 
-	add_timer_func_list(pc_invincible_timer, "pc_invincible_timer");
+	add_timer_unit_func(pc_invincible_timer, "pc_invincible_timer");
 	add_timer_func_list(pc_eventtimer, "pc_eventtimer");
 	add_timer_func_list(pc_inventory_rental_end, "pc_inventory_rental_end");
 	add_timer_func_list(pc_calc_pvprank_timer, "pc_calc_pvprank_timer");
 	add_timer_func_list(pc_autosave, "pc_autosave");
-	add_timer_func_list(pc_spiritball_timer, "pc_spiritball_timer");
-	add_timer_func_list(pc_follow_timer, "pc_follow_timer");
-	add_timer_func_list(pc_endautobonus, "pc_endautobonus");
-	add_timer_func_list(pc_spiritcharm_timer, "pc_spiritcharm_timer");
+	add_timer_unit_func(pc_spiritball_timer, "pc_spiritball_timer");
+	add_timer_unit_func(pc_follow_timer, "pc_follow_timer");
+	add_timer_unit_func(pc_endautobonus, "pc_endautobonus");
+	add_timer_unit_func(pc_spiritcharm_timer, "pc_spiritcharm_timer");
 	add_timer_func_list(pc_global_expiration_timer, "pc_global_expiration_timer");
 	add_timer_func_list(pc_expiration_timer, "pc_expiration_timer");
 	add_timer_func_list(pc_autotrade_timer, "pc_autotrade_timer");

@@ -657,7 +657,7 @@ static int32 elemental_ai_sub_foreachclient(map_session_data *sd, va_list ap) {
 }
 
 static TIMER_FUNC(elemental_ai_timer){
-	map_foreachpc(elemental_ai_sub_foreachclient,tick);
+	map_foreachpc_core(elemental_ai_sub_foreachclient,tick);
 	return 0;
 }
 

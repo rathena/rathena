@@ -4291,14 +4291,14 @@ void unit_addshadowscar(unit_data &ud, int32 interval) {
  * called in map::do_init
  */
 void do_init_unit(void){
-	add_timer_func_list(unit_attack_timer,  "unit_attack_timer");
-	add_timer_func_list(unit_walktoxy_timer,"unit_walktoxy_timer");
-	add_timer_func_list(unit_walktobl_sub, "unit_walktobl_sub");
-	add_timer_func_list(unit_delay_walktoxy_timer,"unit_delay_walktoxy_timer");
-	add_timer_func_list(unit_delay_walktobl_timer,"unit_delay_walktobl_timer");
-	add_timer_func_list(unit_teleport_timer,"unit_teleport_timer");
-	add_timer_func_list(unit_step_timer,"unit_step_timer");
-	add_timer_func_list(unit_shadowscar_timer, "unit_shadowscar_timer");
+	add_timer_unit_func(unit_attack_timer,  "unit_attack_timer");
+	add_timer_unit_func(unit_walktoxy_timer,"unit_walktoxy_timer");
+	add_timer_unit_func(unit_walktobl_sub, "unit_walktobl_sub");
+	add_timer_unit_func(unit_delay_walktoxy_timer,"unit_delay_walktoxy_timer");
+	add_timer_unit_func(unit_delay_walktobl_timer,"unit_delay_walktobl_timer");
+	add_timer_unit_func(unit_teleport_timer,"unit_teleport_timer");
+	add_timer_unit_func(unit_step_timer,"unit_step_timer");
+	add_timer_unit_func(unit_shadowscar_timer, "unit_shadowscar_timer");
 }
 
 /**

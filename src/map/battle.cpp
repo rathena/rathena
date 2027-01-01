@@ -486,7 +486,7 @@ int32 battle_delay_damage(t_tick tick, int32 amotion, block_list *src, block_lis
 	if( src->type == BL_PC )
 		((TBL_PC*)src)->delayed_damage++;
 
-	add_timer(tick+amotion, battle_delay_damage_sub, 0, (intptr_t)dat);
+	add_timer(tick+amotion, battle_delay_damage_sub, target->id, (intptr_t)dat);
 
 	return 0;
 }
@@ -9221,7 +9221,7 @@ int32 battle_config_read(const char* cfgName)
 void do_init_battle(void)
 {
 	delay_damage_ers = ers_new(sizeof(struct delay_damage),"battle.cpp::delay_damage_ers",ERS_OPT_CLEAR);
-	add_timer_func_list(battle_delay_damage_sub, "battle_delay_damage_sub");
+	add_timer_unit_func(battle_delay_damage_sub, "battle_delay_damage_sub");
 }
 
 /*==================

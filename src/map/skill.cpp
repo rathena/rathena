@@ -16345,11 +16345,11 @@ void do_init_skill(void)
 	ers_chunk_size(skill_timer_ers, 150);
 
 	add_timer_func_list(skill_unit_timer,"skill_unit_timer");
-	add_timer_func_list(skill_castend_id,"skill_castend_id");
-	add_timer_func_list(skill_castend_pos,"skill_castend_pos");
-	add_timer_func_list(skill_timerskill,"skill_timerskill");
-	add_timer_func_list(skill_blockpc_end, "skill_blockpc_end");
-	add_timer_func_list(skill_keep_using, "skill_keep_using");
+	add_timer_unit_func(skill_castend_id,"skill_castend_id");
+	add_timer_unit_func(skill_castend_pos,"skill_castend_pos");
+	add_timer_unit_func(skill_timerskill,"skill_timerskill");
+	add_timer_unit_func(skill_blockpc_end, "skill_blockpc_end");
+	add_timer_unit_func(skill_keep_using, "skill_keep_using");
 
 	add_timer_interval(gettick()+SKILLUNITTIMER_INTERVAL,skill_unit_timer,0,0,SKILLUNITTIMER_INTERVAL);
 }
