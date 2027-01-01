@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <mutex>
 
 #include <common/cbasetypes.hpp>
 #include <common/ers.hpp>
@@ -45,6 +46,7 @@
 #include "script.hpp"
 #include "status.hpp"
 #include "unit.hpp"
+#include "unitdb.hpp"
 
 // Skill factory is compiled as separate translation units per job category
 // to reduce peak memory usage during compilation
@@ -57,7 +59,7 @@ using namespace rathena;
 struct eri *skill_timer_ers = nullptr; //For handling skill_timerskills [Skotlex]
 DBMap* bowling_db = nullptr; // int32 mob_id -> mob_data*
 
-DBMap* skillunit_db = nullptr; // int32 id -> skill_unit*
+static UnitDB<skill_unit> skillunit_db; // int32 id -> skill_unit*
 
 /**
  * Skill Unit Persistency during endack routes (mostly for songs see bugreport:4574)
@@ -11723,7 +11725,7 @@ skill_unit* skill_initunit(std::shared_ptr<s_skill_unit_group> group, int32 idx,
 	unit->limit = limit;
 
 	// Stores new skill unit
-	idb_put(skillunit_db, unit->id, unit);
+	skillunit_db.insert( unit->id, unit );
 	map_addiddb(unit);
 	if(map_addblock(unit))
 		return nullptr;
@@ -11830,7 +11832,7 @@ int32 skill_delunit(skill_unit* unit)
 	unit->group=nullptr;
 	map_delblock(unit); // don't free yet
 	map_deliddb(unit);
-	idb_remove(skillunit_db, unit->id);
+	skillunit_db.erase( unit->id );
 	if(--group->alive_count==0)
 		skill_delunitgroup(group);
 
@@ -12194,13 +12196,10 @@ int32 skill_unit_timer_sub_onplace(block_list* bl, va_list ap)
 }
 
 /**
- * @see DBApply
  * Sub function of skill_unit_timer for executing each skill unit from skillunit_db
  */
-static int32 skill_unit_timer_sub(DBKey key, DBData *data, va_list ap)
+static int32 skill_unit_timer_sub( skill_unit* unit, t_tick tick )
 {
-	skill_unit* unit = (skill_unit*)db_data2ptr(data);
-	t_tick tick = va_arg(ap,t_tick);
 	bool dissonance;
 	block_list* bl = unit;
 
@@ -12485,9 +12484,14 @@ static int32 skill_unit_timer_sub(DBKey key, DBData *data, va_list ap)
  * Executes on all skill units every SKILLUNITTIMER_INTERVAL miliseconds.
  *------------------------------------------*/
 TIMER_FUNC(skill_unit_timer){
-	FreeBlockLock freeLock;
+	skillunit_db.for_each_core( []( const skill_unit* unit ){
+		return map_group( unit->m );
+	}, [tick]( skill_unit* unit ){
+		FreeBlockLock freeLock;
 
-	skillunit_db->foreach(skillunit_db, skill_unit_timer_sub, tick);
+		skill_unit_timer_sub( unit, tick );
+		return true;
+	} );
 	return 0;
 }
 
@@ -16312,7 +16316,6 @@ void do_init_skill(void)
 {
 	skill_readdb();
 
-	skillunit_db = idb_alloc(DB_OPT_BASE);
 	skillusave_db = idb_alloc(DB_OPT_RELEASE_DATA);
 	bowling_db = idb_alloc(DB_OPT_BASE);
 	skill_timer_ers  = ers_new(sizeof(struct skill_timerskill),"skill.cpp::skill_timer_ers",ERS_CACHE_OPTIONS);
@@ -16337,7 +16340,7 @@ void do_final_skill(void)
 	reading_spellbook_db.clear();
 	skill_arrow_db.clear();
 
-	db_destroy(skillunit_db);
+	skillunit_db.clear();
 	db_destroy(skillusave_db);
 	db_destroy(bowling_db);
 	ers_destroy(skill_timer_ers);

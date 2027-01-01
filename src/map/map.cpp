@@ -3,13 +3,19 @@
 
 #include "map.hpp"
 
+#include <array>
 #include <cstdlib>
 #include <cmath>
+#include <memory>
+#include <mutex>
+#include <utility>
+#include <vector>
 
 #include <config/core.hpp>
 
 #include <common/cbasetypes.hpp>
 #include <common/consolethread.hpp>
+#include <common/cores.hpp>
 #include <common/cli.hpp>
 #include <common/core.hpp>
 #include <common/ers.hpp>
@@ -54,6 +60,7 @@
 #include "quest.hpp"
 #include "storage.hpp"
 #include "trade.hpp"
+#include "unitdb.hpp"
 
 using namespace rathena;
 using namespace rathena::server_map;
@@ -107,14 +114,14 @@ Sql* logmysql_handle;
 struct inter_conf inter_config {};
 
 // DBMap declaration
-static DBMap* id_db=nullptr; /// int32 id -> block_list*
-static DBMap* pc_db=nullptr; /// int32 id -> map_session_data*
-static DBMap* mobid_db=nullptr; /// int32 id -> mob_data*
-static DBMap* bossid_db=nullptr; /// int32 id -> mob_data* (MVP db)
+static UnitDB<block_list> id_db; /// int32 id -> block_list*
+static UnitDB<map_session_data> pc_db; /// int32 id -> map_session_data*
+static UnitDB<mob_data> mobid_db; /// int32 id -> mob_data*
+static UnitDB<mob_data> bossid_db; /// int32 id -> mob_data* (MVP db)
 static DBMap* map_db=nullptr; /// uint32 mapindex -> struct map_data*
 static DBMap* nick_db=nullptr; /// uint32 char_id -> struct charid2nick* (requested names of offline characters)
 static DBMap* charid_db=nullptr; /// uint32 char_id -> map_session_data*
-static DBMap* regen_db=nullptr; /// int32 id -> block_list* (status_natural_heal processing)
+static UnitDB<block_list> regen_db; /// int32 id -> block_list* (status_natural_heal processing)
 static DBMap* map_msg_db=nullptr;
 
 static int32 map_users=0;
@@ -227,7 +234,7 @@ int32 map_getusers(void)
  *------------------------------------------*/
 int32 map_usercount(void)
 {
-	return pc_db->size(pc_db);
+	return static_cast<int32>( pc_db.size() );
 }
 
 void map_destroyblock( block_list* bl ){
@@ -1651,6 +1658,8 @@ int32 map_foreachinmap(int32 (*func)(block_list*,va_list), int16 m, int32 type,.
 int32 map_get_new_object_id(void)
 {
 	static int32 last_object_id = MIN_FLOORITEM - 1;
+	static CoreLock lock;
+	std::lock_guard<CoreLock> guard( lock );
 	int32 i;
 
 	// find a free id
@@ -1659,7 +1668,7 @@ int32 map_get_new_object_id(void)
 		if( i == MAX_FLOORITEM )
 			i = MIN_FLOORITEM;
 
-		if( !idb_exists(id_db, i) )
+		if( id_db.find( i ) == nullptr )
 			break;
 
 		++i;
@@ -1681,7 +1690,7 @@ int32 map_get_new_object_id(void)
  * Called each flooritem_lifetime ms
  *------------------------------------------*/
 TIMER_FUNC(map_clearflooritem_timer){
-	flooritem_data* fitem = (flooritem_data*)idb_get(id_db, id);
+	flooritem_data* fitem = (flooritem_data*)id_db.find( id );
 
 	if (fitem == nullptr || fitem->type != BL_ITEM || (fitem->cleartimer != tid)) {
 		ShowError("map_clearflooritem_timer : error\n");
@@ -2174,22 +2183,22 @@ void map_addiddb(block_list *bl)
 	if( bl->type == BL_PC )
 	{
 		TBL_PC* sd = (TBL_PC*)bl;
-		idb_put(pc_db,sd->id,sd);
+		pc_db.insert( sd->id, sd );
 		uidb_put(charid_db,sd->status.char_id,sd);
 	}
 	else if( bl->type == BL_MOB )
 	{
 		TBL_MOB* md = (TBL_MOB*)bl;
-		idb_put(mobid_db,bl->id,bl);
+		mobid_db.insert( md->id, md );
 
 		if( md->state.boss )
-			idb_put(bossid_db, bl->id, bl);
+			bossid_db.insert( md->id, md );
 	}
 
 	if( bl->type & BL_REGEN )
-		idb_put(regen_db, bl->id, bl);
+		regen_db.insert( bl->id, bl );
 
-	idb_put(id_db,bl->id,bl);
+	id_db.insert( bl->id, bl );
 }
 
 /*==========================================
@@ -2202,19 +2211,19 @@ void map_deliddb(block_list *bl)
 	if( bl->type == BL_PC )
 	{
 		TBL_PC* sd = (TBL_PC*)bl;
-		idb_remove(pc_db,sd->id);
+		pc_db.erase( sd->id );
 		uidb_remove(charid_db,sd->status.char_id);
 	}
 	else if( bl->type == BL_MOB )
 	{
-		idb_remove(mobid_db,bl->id);
-		idb_remove(bossid_db,bl->id);
+		mobid_db.erase( bl->id );
+		bossid_db.erase( bl->id );
 	}
 
 	if( bl->type & BL_REGEN )
-		idb_remove(regen_db,bl->id);
+		regen_db.erase( bl->id );
 
-	idb_remove(id_db,bl->id);
+	id_db.erase( bl->id );
 }
 
 /*==========================================
@@ -2338,12 +2347,12 @@ int32 map_quit(map_session_data *sd) {
  *------------------------------------------*/
 map_session_data * map_id2sd(int32 id){
 	if (id <= 0) return nullptr;
-	return (map_session_data*)idb_get(pc_db,id);
+	return map_check_core( pc_db.find( id ) );
 }
 
 mob_data * map_id2md(int32 id){
 	if (id <= 0) return nullptr;
-	return (mob_data*)idb_get(mobid_db,id);
+	return map_check_core( mobid_db.find( id ) );
 }
 
 npc_data * map_id2nd(int32 id){
@@ -2397,7 +2406,7 @@ const char* map_charid2nick(int32 charid)
 /// Returns the map_session_data of the charid or nullptr if the char is not online.
 map_session_data* map_charid2sd(int32 charid)
 {
-	return (map_session_data*)uidb_get(charid_db, charid);
+	return map_check_core( (map_session_data*)uidb_get(charid_db, charid) );
 }
 
 /*==========================================
@@ -2456,14 +2465,14 @@ map_session_data * map_nick2sd(const char *nick, bool allow_partial)
  * Looksup id_db DBMap and returns BL pointer of 'id' or nullptr if not found
  *------------------------------------------*/
 block_list * map_id2bl(int32 id) {
-	return (block_list*)idb_get(id_db,id);
+	return map_check_core( id_db.find( id ) );
 }
 
 /**
  * Same as map_id2bl except it only checks for its existence
  **/
 bool map_blid_exists( int32 id ) {
-	return (idb_exists(id_db,id));
+	return id_db.find( id ) != nullptr;
 }
 
 /*==========================================
@@ -2471,142 +2480,168 @@ bool map_blid_exists( int32 id ) {
  *------------------------------------------*/
 mob_data * map_getmob_boss(int16 m)
 {
-	DBIterator* iter;
-	mob_data *md = nullptr;
-	bool found = false;
+	mob_data* found = nullptr;
 
-	iter = db_iterator(bossid_db);
-	for( md = (mob_data*)dbi_first(iter); dbi_exists(iter); md = (mob_data*)dbi_next(iter) )
-	{
-		if( md->m == m )
-		{
-			found = true;
-			break;
+	bossid_db.for_each( [m, &found]( mob_data* md ){
+		if( md->m == m ){
+			found = md;
 		}
-	}
-	dbi_destroy(iter);
+		return found == nullptr;
+	} );
 
-	return (found)? md : nullptr;
+	return found;
 }
 
 mob_data * map_id2boss(int32 id)
 {
 	if (id <= 0) return nullptr;
-	return (mob_data*)idb_get(bossid_db,id);
+	return map_check_core( bossid_db.find( id ) );
 }
 
 /// Applies func to all the players in the db.
 /// Stops iterating if func returns -1.
 void map_foreachpc(int32 (*func)(map_session_data* sd, va_list args), ...)
 {
-	DBIterator* iter;
-	map_session_data* sd;
+	va_list args;
 
-	iter = db_iterator(pc_db);
-	for( sd = (map_session_data*)dbi_first(iter); dbi_exists(iter); sd = (map_session_data*)dbi_next(iter) )
-	{
-		va_list args;
-		int32 ret;
+	va_start( args, func );
+	pc_db.for_each( [func, &args]( map_session_data* sd ){
+		va_list copy;
+		va_copy( copy, args );
+		int32 ret = func( sd, copy );
+		va_end( copy );
+		return ret != -1;
+	} );
+	va_end( args );
+}
 
-		va_start(args, func);
-		ret = func(sd, args);
-		va_end(args);
-		if( ret == -1 )
-			break;// stop iterating
-	}
-	dbi_destroy(iter);
+/// Like map_foreachpc, but each core does this for its own maps at the same time as the others.
+/// func can not stop it. Has to be called by a timer of the server.
+void map_foreachpc_core(int32 (*func)(map_session_data* sd, va_list args), ...)
+{
+	va_list args;
+
+	va_start( args, func );
+	pc_db.for_each_core( []( const block_list* bl ){
+		return map_group( bl->m );
+	}, [func, &args]( map_session_data* sd ){
+		va_list copy;
+		va_copy( copy, args );
+		func( sd, copy );
+		va_end( copy );
+		return true;
+	} );
+	va_end( args );
 }
 
 /// Applies func to all the mobs in the db.
 /// Stops iterating if func returns -1.
 void map_foreachmob(int32 (*func)(mob_data* md, va_list args), ...)
 {
-	DBIterator* iter;
-	mob_data* md;
+	va_list args;
 
-	iter = db_iterator(mobid_db);
-	for( md = (mob_data*)dbi_first(iter); dbi_exists(iter); md = (mob_data*)dbi_next(iter) )
-	{
-		va_list args;
-		int32 ret;
+	va_start( args, func );
+	mobid_db.for_each( [func, &args]( mob_data* md ){
+		va_list copy;
+		va_copy( copy, args );
+		int32 ret = func( md, copy );
+		va_end( copy );
+		return ret != -1;
+	} );
+	va_end( args );
+}
 
-		va_start(args, func);
-		ret = func(md, args);
-		va_end(args);
-		if( ret == -1 )
-			break;// stop iterating
-	}
-	dbi_destroy(iter);
+/// Like map_foreachmob, but each core does this for its own maps at the same time as the others.
+/// func can not stop it. Has to be called by a timer of the server.
+void map_foreachmob_core(int32 (*func)(mob_data* md, va_list args), ...)
+{
+	va_list args;
+
+	va_start( args, func );
+	mobid_db.for_each_core( []( const block_list* bl ){
+		return map_group( bl->m );
+	}, [func, &args]( mob_data* md ){
+		va_list copy;
+		va_copy( copy, args );
+		func( md, copy );
+		va_end( copy );
+		return true;
+	} );
+	va_end( args );
 }
 
 /// Applies func to all the npcs in the db.
 /// Stops iterating if func returns -1.
 void map_foreachnpc(int32 (*func)(npc_data* nd, va_list args), ...)
 {
-	DBIterator* iter;
-	block_list* bl;
+	va_list args;
 
-	iter = db_iterator(id_db);
-	for( bl = (block_list*)dbi_first(iter); dbi_exists(iter); bl = (block_list*)dbi_next(iter) )
-	{
-		if( bl->type == BL_NPC )
-		{
-			npc_data* nd = (npc_data*)bl;
-			va_list args;
-			int32 ret;
-
-			va_start(args, func);
-			ret = func(nd, args);
-			va_end(args);
-			if( ret == -1 )
-				break;// stop iterating
+	va_start( args, func );
+	id_db.for_each( [func, &args]( block_list* bl ){
+		if( bl->type != BL_NPC ){
+			return true;
 		}
-	}
-	dbi_destroy(iter);
+
+		va_list copy;
+		va_copy( copy, args );
+		int32 ret = func( reinterpret_cast<npc_data*>( bl ), copy );
+		va_end( copy );
+		return ret != -1;
+	} );
+	va_end( args );
 }
 
 /// Applies func to everything in the db.
 /// Stops iterating if func returns -1.
 void map_foreachregen(int32 (*func)(block_list* bl, va_list args), ...)
 {
-	DBIterator* iter;
-	block_list* bl;
+	va_list args;
 
-	iter = db_iterator(regen_db);
-	for( bl = (block_list*)dbi_first(iter); dbi_exists(iter); bl = (block_list*)dbi_next(iter) )
-	{
-		va_list args;
-		int32 ret;
+	va_start( args, func );
+	regen_db.for_each( [func, &args]( block_list* bl ){
+		va_list copy;
+		va_copy( copy, args );
+		int32 ret = func( bl, copy );
+		va_end( copy );
+		return ret != -1;
+	} );
+	va_end( args );
+}
 
-		va_start(args, func);
-		ret = func(bl, args);
-		va_end(args);
-		if( ret == -1 )
-			break;// stop iterating
-	}
-	dbi_destroy(iter);
+/// Like map_foreachregen, but each core does this for its own maps at the same time as the others.
+/// func can not stop it. Has to be called by a timer of the server.
+void map_foreachregen_core(int32 (*func)(block_list* bl, va_list args), ...)
+{
+	va_list args;
+
+	va_start( args, func );
+	regen_db.for_each_core( []( const block_list* bl ){
+		return map_group( bl->m );
+	}, [func, &args]( block_list* bl ){
+		va_list copy;
+		va_copy( copy, args );
+		func( bl, copy );
+		va_end( copy );
+		return true;
+	} );
+	va_end( args );
 }
 
 /// Applies func to everything in the db.
 /// Stops iterating if func returns -1.
 void map_foreachiddb(int32 (*func)(block_list* bl, va_list args), ...)
 {
-	DBIterator* iter;
-	block_list* bl;
+	va_list args;
 
-	iter = db_iterator(id_db);
-	for( bl = (block_list*)dbi_first(iter); dbi_exists(iter); bl = (block_list*)dbi_next(iter) )
-	{
-		va_list args;
-		int32 ret;
-
-		va_start(args, func);
-		ret = func(bl, args);
-		va_end(args);
-		if( ret == -1 )
-			break;// stop iterating
-	}
-	dbi_destroy(iter);
+	va_start( args, func );
+	id_db.for_each( [func, &args]( block_list* bl ){
+		va_list copy;
+		va_copy( copy, args );
+		int32 ret = func( bl, copy );
+		va_end( copy );
+		return ret != -1;
+	} );
+	va_end( args );
 }
 
 /// Iterator.
@@ -2615,18 +2650,27 @@ struct s_mapiterator
 {
 	enum e_mapitflags flags;// flags for special behaviour
 	enum bl_type types;// what bl types to return
-	DBIterator* dbi;// database iterator
+	std::vector<std::pair<int32, block_list*>> units;// units at the time when the iterator was created
+	size_t pos;// current unit
 };
 
-/// Returns true if the block_list matches the description in the iterator.
-///
-/// @param _mapit_ Iterator
-/// @param _bl_ block_list
-/// @return true if it matches
-#define MAPIT_MATCHES(_mapit_,_bl_) \
-	( \
-		( (_bl_)->type & (_mapit_)->types /* type matches */ ) \
-	)
+/// Returns a unit of the iterator.
+/// @param pos: Position of the unit
+/// @return nullptr if it does not exist anymore or if it has a different type
+static block_list* mapit_get( struct s_mapiterator* mapit, size_t pos ){
+	if( pos >= mapit->units.size() ){
+		return nullptr;
+	}
+
+	const std::pair<int32, block_list*>& unit = mapit->units[pos];
+
+	// The iterator can be older than the deletion of the unit, so check this before its memory is used
+	if( id_db.find( unit.first ) != unit.second || !( unit.second->type & mapit->types ) ){
+		return nullptr;
+	}
+
+	return unit.second;
+}
 
 /// Allocates a new iterator.
 /// Returns the new iterator.
@@ -2638,14 +2682,24 @@ struct s_mapiterator
 /// @return Iterator
 struct s_mapiterator* mapit_alloc(enum e_mapitflags flags, enum bl_type types)
 {
-	struct s_mapiterator* mapit;
+	struct s_mapiterator* mapit = new s_mapiterator{};
 
-	CREATE(mapit, struct s_mapiterator, 1);
+	// It can return units of all maps
+	cores_alone();
+
 	mapit->flags = flags;
 	mapit->types = types;
-	if( types == BL_PC )       mapit->dbi = db_iterator(pc_db);
-	else if( types == BL_MOB ) mapit->dbi = db_iterator(mobid_db);
-	else                       mapit->dbi = db_iterator(id_db);
+	if( types == BL_PC ){
+		for( const auto& unit : pc_db.all() ){
+			mapit->units.emplace_back( unit.first, unit.second );
+		}
+	}else if( types == BL_MOB ){
+		for( const auto& unit : mobid_db.all() ){
+			mapit->units.emplace_back( unit.first, unit.second );
+		}
+	}else{
+		mapit->units = id_db.all();
+	}
 	return mapit;
 }
 
@@ -2656,8 +2710,7 @@ void mapit_free(struct s_mapiterator* mapit)
 {
 	nullpo_retv(mapit);
 
-	dbi_destroy(mapit->dbi);
-	aFree(mapit);
+	delete mapit;
 }
 
 /// Returns the first block_list that matches the description.
@@ -2667,16 +2720,11 @@ void mapit_free(struct s_mapiterator* mapit)
 /// @return first block_list or nullptr
 block_list* mapit_first(struct s_mapiterator* mapit)
 {
-	block_list* bl;
-
 	nullpo_retr(nullptr,mapit);
 
-	for( bl = (block_list*)dbi_first(mapit->dbi); bl != nullptr; bl = (block_list*)dbi_next(mapit->dbi) )
-	{
-		if( MAPIT_MATCHES(mapit,bl) )
-			break;// found match
-	}
-	return bl;
+	// mapit_next starts with the position after this one
+	mapit->pos = static_cast<size_t>( -1 );
+	return mapit_next( mapit );
 }
 
 /// Returns the last block_list that matches the description.
@@ -2686,16 +2734,10 @@ block_list* mapit_first(struct s_mapiterator* mapit)
 /// @return last block_list or nullptr
 block_list* mapit_last(struct s_mapiterator* mapit)
 {
-	block_list* bl;
-
 	nullpo_retr(nullptr,mapit);
 
-	for( bl = (block_list*)dbi_last(mapit->dbi); bl != nullptr; bl = (block_list*)dbi_prev(mapit->dbi) )
-	{
-		if( MAPIT_MATCHES(mapit,bl) )
-			break;// found match
-	}
-	return bl;
+	mapit->pos = mapit->units.size();
+	return mapit_prev( mapit );
 }
 
 /// Returns the next block_list that matches the description.
@@ -2705,20 +2747,17 @@ block_list* mapit_last(struct s_mapiterator* mapit)
 /// @return next block_list or nullptr
 block_list* mapit_next(struct s_mapiterator* mapit)
 {
-	block_list* bl;
-
 	nullpo_retr(nullptr,mapit);
 
-	for( ; ; )
-	{
-		bl = (block_list*)dbi_next(mapit->dbi);
-		if( bl == nullptr )
-			break;// end
-		if( MAPIT_MATCHES(mapit,bl) )
-			break;// found a match
-		// try next
+	while( ++mapit->pos < mapit->units.size() ){
+		block_list* bl = mapit_get( mapit, mapit->pos );
+
+		if( bl != nullptr ){
+			return bl;
+		}
 	}
-	return bl;
+
+	return nullptr;
 }
 
 /// Returns the previous block_list that matches the description.
@@ -2728,20 +2767,17 @@ block_list* mapit_next(struct s_mapiterator* mapit)
 /// @return previous block_list or nullptr
 block_list* mapit_prev(struct s_mapiterator* mapit)
 {
-	block_list* bl;
-
 	nullpo_retr(nullptr,mapit);
 
-	for( ; ; )
-	{
-		bl = (block_list*)dbi_prev(mapit->dbi);
-		if( bl == nullptr )
-			break;// end
-		if( MAPIT_MATCHES(mapit,bl) )
-			break;// found a match
-		// try prev
+	while( mapit->pos-- > 0 ){
+		block_list* bl = mapit_get( mapit, mapit->pos );
+
+		if( bl != nullptr ){
+			return bl;
+		}
 	}
-	return bl;
+
+	return nullptr;
 }
 
 /// Returns true if the current block_list exists in the database.
@@ -2752,7 +2788,7 @@ bool mapit_exists(struct s_mapiterator* mapit)
 {
 	nullpo_retr(false,mapit);
 
-	return dbi_exists(mapit->dbi);
+	return mapit_get( mapit, mapit->pos ) != nullptr;
 }
 
 /*==========================================
@@ -2811,7 +2847,7 @@ bool map_addnpc(int16 m,npc_data *nd)
 		}
 	}
 	mapdata->npc_num++;
-	idb_put(id_db,nd->id,nd);
+	id_db.insert( nd->id, nd );
 	return true;
 }
 
@@ -5039,14 +5075,6 @@ bool map_setmapflag_sub(int16 m, enum e_mapflag mapflag, bool status, union u_ma
 	return true;
 }
 
-/**
- * @see DBApply
- */
-static int32 cleanup_db_sub(DBKey key, DBData *data, va_list va)
-{
-	return cleanup_sub((block_list *)db_data2ptr(data), va);
-}
-
 /*==========================================
  * map destructor
  *------------------------------------------*/
@@ -5079,7 +5107,7 @@ void MapServer::finalize(){
 	}
 	ShowStatus("Cleaned up %d maps." CL_CLL "\n", map_num);
 
-	id_db->foreach(id_db,cleanup_db_sub);
+	map_foreachiddb( cleanup_sub );
 	chrif_char_reset_offline();
 	chrif_flush_fifo();
 
@@ -5138,14 +5166,14 @@ void MapServer::finalize(){
 	if(enable_grf)
 		grfio_final();
 
-	id_db->destroy(id_db, nullptr);
-	pc_db->destroy(pc_db, nullptr);
-	mobid_db->destroy(mobid_db, nullptr);
-	bossid_db->destroy(bossid_db, nullptr);
+	id_db.clear();
+	pc_db.clear();
+	mobid_db.clear();
+	bossid_db.clear();
 	nick_db->destroy(nick_db, nick_db_final);
 	charid_db->destroy(charid_db, nullptr);
 	iwall_db->destroy(iwall_db, nullptr);
-	regen_db->destroy(regen_db, nullptr);
+	regen_db.clear();
 
 	map_sql_close();
 
@@ -5173,8 +5201,8 @@ void MapServer::handle_crash(){
 	run = 1;
 	if (!chrif_isconnected())
 	{
-		if (pc_db->size(pc_db))
-			ShowFatalError("Server has crashed without a connection to the char-server, %u characters can't be saved!\n", pc_db->size(pc_db));
+		if( pc_db.size() > 0 )
+			ShowFatalError( "Server has crashed without a connection to the char-server, %" PRIuPTR " characters can't be saved!\n", pc_db.size() );
 		return;
 	}
 	ShowError("Server received crash signal! Attempting to save all online characters!\n");
@@ -5434,14 +5462,9 @@ bool MapServer::initialize( int32 argc, char *argv[] ){
 	inter_config_read(INTER_CONF_NAME);
 	log_config_read(LOG_CONF_NAME);
 
-	id_db = idb_alloc(DB_OPT_BASE);
-	pc_db = idb_alloc(DB_OPT_BASE);	//Added for reliable map_id2sd() use. [Skotlex]
-	mobid_db = idb_alloc(DB_OPT_BASE);	//Added to lower the load of the lazy mob ai. [Skotlex]
-	bossid_db = idb_alloc(DB_OPT_BASE); // Used for Convex Mirror quick MVP search
 	map_db = uidb_alloc(DB_OPT_BASE);
 	nick_db = idb_alloc(DB_OPT_BASE);
 	charid_db = uidb_alloc(DB_OPT_BASE);
-	regen_db = idb_alloc(DB_OPT_BASE); // efficient status_natural_heal processing
 	iwall_db = strdb_alloc(DB_OPT_RELEASE_DATA,2*NAME_LENGTH+2+1); // [Zephyrus] Invisible Walls
 
 	map_sql_init();

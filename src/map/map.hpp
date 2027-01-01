@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <common/cbasetypes.hpp>
+#include <common/cores.hpp>
 #include <common/core.hpp> // CORE_ST_LAST
 #include <common/db.hpp>
 #include <common/mapindex.hpp>
@@ -54,6 +55,21 @@ struct s_mercenary_data;
 struct Channel;
 
 struct map_data *map_getmapdata(int16 m);
+
+/// Returns the group (see cores.hpp) of a map: each map is a group of its own. -1 = not on a map
+inline int32 map_group( int16 m ){
+	return m;
+}
+
+/// Has to be called before a unit is used that could be on a map of another core. Then this core is alone from now on.
+/// @return The unit
+template <typename T> T* map_check_core( T* bl ){
+	if( cores_on && bl != nullptr && ( bl->m < 0 || cores_of_group( map_group( bl->m ) ) != core_id ) ){
+		cores_alone();
+	}
+
+	return bl;
+}
 #define msg_config_read(cfgName,isnew) map_msg_config_read(cfgName,isnew)
 #define msg_txt(sd,msg_number) map_msg_txt(sd,msg_number)
 #define do_final_msg() map_do_final_msg()
@@ -1213,6 +1229,9 @@ void map_addiddb(block_list *);
 void map_deliddb(block_list *bl);
 void map_foreachpc(int32 (*func)(map_session_data* sd, va_list args), ...);
 void map_foreachmob(int32 (*func)(mob_data* md, va_list args), ...);
+void map_foreachpc_core(int32 (*func)(map_session_data* sd, va_list args), ...);
+void map_foreachmob_core(int32 (*func)(mob_data* md, va_list args), ...);
+void map_foreachregen_core(int32 (*func)(block_list* bl, va_list args), ...);
 void map_foreachnpc(int32 (*func)(npc_data* nd, va_list args), ...);
 void map_foreachregen(int32 (*func)(block_list* bl, va_list args), ...);
 void map_foreachiddb(int32 (*func)(block_list* bl, va_list args), ...);
