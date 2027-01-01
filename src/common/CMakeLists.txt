@@ -94,9 +94,13 @@ set( COMMON_BASE_HEADERS
 	"${COMMON_SOURCE_DIR}/md5calc.hpp"
 	"${COMMON_SOURCE_DIR}/nullpo.hpp"
 	"${COMMON_SOURCE_DIR}/random.hpp"
+	"${COMMON_SOURCE_DIR}/consolethread.hpp"
+	"${COMMON_SOURCE_DIR}/recvthread.hpp"
+	"${COMMON_SOURCE_DIR}/sendthreads.hpp"
 	"${COMMON_SOURCE_DIR}/showmsg.hpp"
 	"${COMMON_SOURCE_DIR}/socket.hpp"
 	"${COMMON_SOURCE_DIR}/strlib.hpp"
+	"${COMMON_SOURCE_DIR}/threads.hpp"
 	"${COMMON_SOURCE_DIR}/timer.hpp"
 	"${COMMON_SOURCE_DIR}/utils.hpp"
 	"${COMMON_SOURCE_DIR}/msg_conf.hpp"
@@ -118,9 +122,13 @@ set( COMMON_BASE_SOURCES
 	"${COMMON_SOURCE_DIR}/md5calc.cpp"
 	"${COMMON_SOURCE_DIR}/nullpo.cpp"
 	"${COMMON_SOURCE_DIR}/random.cpp"
+	"${COMMON_SOURCE_DIR}/consolethread.cpp"
+	"${COMMON_SOURCE_DIR}/recvthread.cpp"
+	"${COMMON_SOURCE_DIR}/sendthreads.cpp"
 	"${COMMON_SOURCE_DIR}/showmsg.cpp"
 	"${COMMON_SOURCE_DIR}/socket.cpp"
 	"${COMMON_SOURCE_DIR}/strlib.cpp"
+	"${COMMON_SOURCE_DIR}/threads.cpp"
 	"${COMMON_SOURCE_DIR}/timer.cpp"
 	"${COMMON_SOURCE_DIR}/utils.cpp"
 	"${COMMON_SOURCE_DIR}/msg_conf.cpp"
@@ -165,9 +173,11 @@ message( STATUS "Creating target common" )
 set( COMMON_HEADERS
 	${COMMON_ALL_HEADERS}
 	"${CMAKE_CURRENT_SOURCE_DIR}/sql.hpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/sqlthreads.hpp"
 	CACHE INTERNAL "common headers" )
 set( COMMON_SOURCES
 	"${CMAKE_CURRENT_SOURCE_DIR}/sql.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/sqlthreads.cpp"
 	CACHE INTERNAL "common sources" )
 set( DEPENDENCIES common_base yaml-cpp ryml )
 set( LIBRARIES ${GLOBAL_LIBRARIES} ${MYSQL_LIBRARIES} )

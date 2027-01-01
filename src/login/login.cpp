@@ -9,6 +9,7 @@
 #include <string>
 #include <unordered_map>
 
+#include <common/consolethread.hpp>
 #include <common/cli.hpp>
 #include <common/core.hpp>
 #include <common/malloc.hpp>
@@ -56,7 +57,7 @@ int32 subnet_count = 0; //number of subnet config
 int32 login_fd; // login server file descriptor socket
 
 //early declaration
-bool login_check_password( struct login_session_data& sd, struct mmo_account& acc );
+bool login_check_password( struct login_session_data& sd, const struct mmo_account& acc );
 
 ///Accessors
 AccountDB* login_get_accounts_db(void){
@@ -279,23 +280,9 @@ int32 login_mmo_auth_new(const char* userid, const char* pass, const char sex, c
 	return -1;
 }
 
-/**
- * Check/authentication of a connection.
- * @param sd: string (atm:md5key or dbpass)
- * @param isServer: string (atm:md5key or dbpass)
- * @return :
- *	-1: success
- *	0: unregistered id;
- *	1: incorrect pass;
- *	2: expired id
- *	3: blacklisted (or registration limit exceeded if new acc);
- *	5: invalid client_version|hash;
- *	6: banned
- *	x: acc state (TODO document me deeper)
- */
-int32 login_mmo_auth(struct login_session_data* sd, bool isServer) {
-	struct mmo_account acc;
-
+/// Creates the account if the name ends with _M or _F
+/// @return -1 if the authentication can go on
+static int32 login_mmo_auth_create( struct login_session_data* sd ){
 	char ip[16];
 	ip2str(session[sd->fd]->client_addr, ip);
 
@@ -323,36 +310,46 @@ int32 login_mmo_auth(struct login_session_data* sd, bool isServer) {
 		}
 	}
 
-	if( !accounts->load_str(accounts, &acc, sd->userid) ) {
+	return -1;
+}
+
+/// Checks if the client is allowed to use the account and copies its data to the session
+/// @param account: nullptr if it does not exist
+/// @return -1 if it is allowed, otherwise the reason
+static int32 login_mmo_auth_check( struct login_session_data* sd, const struct mmo_account* account, bool isServer ){
+	char ip[16];
+	ip2str(session[sd->fd]->client_addr, ip);
+
+	if( account == nullptr ) {
 		ShowNotice("Unknown account (account: %s, ip: %s)\n", sd->userid, ip);
 		return 0; // 0 = Unregistered ID
 	}
 
-	if( !isServer && sex_str2num( acc.sex ) == SEX_SERVER ){
+	if( !isServer && sex_str2num( account->sex ) == SEX_SERVER ){
 		ShowWarning( "Connection refused: ip %s tried to log into server account '%s'\n", ip, sd->userid );
 		return 0; // 0 = Unregistered ID
 	}
 
-	if( !login_check_password( *sd, acc ) ) {
+	if( !login_check_password( *sd, *account ) ) {
 		ShowNotice("Invalid password (account: '%s', ip: %s)\n", sd->userid, ip);
 		return 1; // 1 = Incorrect Password
 	}
 
-	if( acc.expiration_time != 0 && acc.expiration_time < time(nullptr) ) {
+	if( account->expiration_time != 0 && account->expiration_time < time(nullptr) ) {
 		ShowNotice("Connection refused (account: %s, expired ID, ip: %s)\n", sd->userid, ip);
 		return 2; // 2 = This ID is expired
 	}
 
-	if( acc.unban_time != 0 && acc.unban_time > time(nullptr) ) {
+	if( account->unban_time != 0 && account->unban_time > time(nullptr) ) {
 		char tmpstr[24];
-		timestamp2string(tmpstr, sizeof(tmpstr), acc.unban_time, login_config.date_format);
+		timestamp2string(tmpstr, sizeof(tmpstr), account->unban_time, login_config.date_format);
 		ShowNotice("Connection refused (account: %s, banned until %s, ip: %s)\n", sd->userid, tmpstr, ip);
 		return 6; // 6 = Your are Prohibited to log in until %s
 	}
 
-	if( acc.state != 0 ) {
-		ShowNotice("Connection refused (account: %s, state: %d, ip: %s)\n", sd->userid, acc.state, ip);
-		return acc.state - 1;
+	if( account->state != 0 ) {
+		ShowNotice("Connection refused (account: %s, state: %d, ip: %s)\n", sd->userid, account->state, ip);
+		return account->state - 1;
 	}
 
 	if( login_config.client_hash_check && !isServer ) {
@@ -360,7 +357,7 @@ int32 login_mmo_auth(struct login_session_data* sd, bool isServer) {
 		bool match = false;
 
 		for( node = login_config.client_hash_nodes; node; node = node->next ) {
-			if( acc.group_id < node->group_id )
+			if( account->group_id < node->group_id )
 				continue;
 			if( *node->hash == '\0' // Allowed to login without hash
 			 || (sd->has_client_hash && memcmp(node->hash, sd->client_hash, 16) == 0 ) // Correct hash
@@ -387,31 +384,135 @@ int32 login_mmo_auth(struct login_session_data* sd, bool isServer) {
 		}
 	}
 
-	ShowNotice("Authentication accepted (account: %s, id: %d, ip: %s)\n", sd->userid, acc.account_id, ip);
+	ShowNotice("Authentication accepted (account: %s, id: %d, ip: %s)\n", sd->userid, account->account_id, ip);
 
 	// update session data
-	sd->account_id = acc.account_id;
+	sd->account_id = account->account_id;
 	sd->login_id1 = rnd_value(1u, UINT32_MAX);
 	sd->login_id2 = rnd_value(1u, UINT32_MAX);
-	safestrncpy(sd->lastlogin, acc.lastlogin, sizeof(sd->lastlogin));
-	sd->sex = acc.sex;
-	sd->group_id = acc.group_id;
+	safestrncpy(sd->lastlogin, account->lastlogin, sizeof(sd->lastlogin));
+	sd->sex = account->sex;
+	sd->group_id = account->group_id;
 
-	// update account data
+	if( sd->sex != 'S' && sd->account_id < START_ACCOUNT_NUM )
+		ShowWarning("Account %s has account id %d! Account IDs must be over %d to work properly!\n", sd->userid, sd->account_id, START_ACCOUNT_NUM);
+
+	return -1;
+}
+
+/// Sets the data that is changed by a login
+static void login_mmo_auth_update( const struct login_session_data* sd, struct mmo_account& acc ){
 	timestamp2string(acc.lastlogin, sizeof(acc.lastlogin), time(nullptr), "%Y-%m-%d %H:%M:%S");
-	safestrncpy(acc.last_ip, ip, sizeof(acc.last_ip));
+	ip2str(session[sd->fd]->client_addr, acc.last_ip);
 	acc.unban_time = 0;
 	acc.logincount++;
+}
+
+/**
+ * Check/authentication of a connection.
+ * @param sd: string (atm:md5key or dbpass)
+ * @param isServer: string (atm:md5key or dbpass)
+ * @return :
+ *	-1: success
+ *	0: unregistered id;
+ *	1: incorrect pass;
+ *	2: expired id
+ *	3: blacklisted (or registration limit exceeded if new acc);
+ *	5: invalid client_version|hash;
+ *	6: banned
+ *	x: acc state (TODO document me deeper)
+ */
+int32 login_mmo_auth(struct login_session_data* sd, bool isServer) {
+	int32 result = login_mmo_auth_create( sd );
+
+	if( result != -1 ){
+		return result;
+	}
+
+	struct mmo_account acc;
+	bool found = accounts->load_str( accounts, &acc, sd->userid );
+
+	result = login_mmo_auth_check( sd, found ? &acc : nullptr, isServer );
+
+	if( result != -1 ){
+		return result;
+	}
+
+	login_mmo_auth_update( sd, acc );
 	accounts->save(accounts, &acc, true);
 
 	if( login_config.use_web_auth_token ){
 		safestrncpy( sd->web_auth_token, acc.web_auth_token, WEB_AUTH_TOKEN_LENGTH );
 	}
 
-	if( sd->sex != 'S' && sd->account_id < START_ACCOUNT_NUM )
-		ShowWarning("Account %s has account id %d! Account IDs must be over %d to work properly!\n", sd->userid, sd->account_id, START_ACCOUNT_NUM);
-
 	return -1; // account OK
+}
+
+/// Returns the session that waits for the result or nullptr if the client is gone
+static struct login_session_data* login_auth_session( int32 fd, uint32 auth_id ){
+	if( !session_isActive( fd ) ){
+		return nullptr;
+	}
+
+	struct login_session_data* sd = static_cast<struct login_session_data*>( session[fd]->session_data );
+
+	// The number of the connection could be used by somebody else now
+	return sd != nullptr && sd->auth_id == auth_id ? sd : nullptr;
+}
+
+void login_mmo_auth_client( struct login_session_data* sd, login_auth_func done ){
+	static uint32 last_auth_id = 0;
+	int32 result = login_mmo_auth_create( sd );
+
+	if( result != -1 ){
+		done( sd, result );
+		return;
+	}
+
+	if( ++last_auth_id == 0 ){
+		last_auth_id = 1;
+	}
+
+	int32 fd = sd->fd;
+	uint32 auth_id = last_auth_id;
+
+	// No further packets are handled until it is finished
+	sd->auth_id = auth_id;
+
+	account_load( accounts, sd->userid, [fd, auth_id, done]( const struct mmo_account* found ){
+		struct login_session_data* sd = login_auth_session( fd, auth_id );
+
+		if( sd == nullptr ){
+			return;
+		}
+
+		int32 result = login_mmo_auth_check( sd, found, false );
+
+		if( result != -1 ){
+			sd->auth_id = 0;
+			done( sd, result );
+			return;
+		}
+
+		struct mmo_account acc = *found;
+
+		login_mmo_auth_update( sd, acc );
+
+		account_login( accounts, acc, [fd, auth_id, done]( const char* web_auth_token ){
+			struct login_session_data* sd = login_auth_session( fd, auth_id );
+
+			if( sd == nullptr ){
+				return;
+			}
+
+			if( login_config.use_web_auth_token ){
+				safestrncpy( sd->web_auth_token, web_auth_token, WEB_AUTH_TOKEN_LENGTH );
+			}
+
+			sd->auth_id = 0;
+			done( sd, -1 );
+		} );
+	} );
 }
 
 /**
@@ -422,7 +523,7 @@ int32 login_mmo_auth(struct login_session_data* sd, bool isServer) {
  * @param refpass: pass register in db
  * @return true if matching else false
  */
-bool login_check_password( struct login_session_data& sd, struct mmo_account& acc ){
+bool login_check_password( struct login_session_data& sd, const struct mmo_account& acc ){
 	if( sd.passwdenc == 0 ){
 		return 0 == strcmp( sd.passwd, acc.pass );
 	}
@@ -609,6 +710,8 @@ bool login_config_read(const char* cfgName, bool normal) {
 			if( msg_silent ) /* only bother if we actually have this enabled */
 				ShowInfo("Console Silent Setting: %d\n", atoi(w2));
 		}
+		else if( strcmpi( w1, "console_thread" ) == 0 )
+			console_thread_enabled = config_switch( w2 ) != 0;
 		else if (strcmpi(w1, "console_msg_log") == 0)
 			console_msg_log = atoi(w2);
 		else if  (strcmpi(w1, "console_log_filepath") == 0)
@@ -787,6 +890,7 @@ void LoginServer::finalize(){
 		aFree(tmp);
 	}
 
+	account_threads_stop();
 	login_log(0, "login server", 100, "login server shutdown");
 	ShowStatus("Terminating...\n");
 

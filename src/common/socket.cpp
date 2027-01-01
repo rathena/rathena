@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -46,9 +47,12 @@
 #include "cbasetypes.hpp"
 #include "malloc.hpp"
 #include "mmo.hpp"
+#include "recvthread.hpp"
+#include "sendthreads.hpp"
 #include "showmsg.hpp"
 #include "strlib.hpp"
 #include "timer.hpp"
+#include "utils.hpp" // cap_value
 
 // Reuseable global packet buffer to prevent too many allocations
 // Take socket.cpp::socket_max_client_packet into consideration
@@ -257,7 +261,9 @@ static time_t socket_data_last_tick = 0;
 
 // initial recv buffer size (this will also be the max. size)
 // biggest known packet: S 0153 <len>.w <emblem data>.?B -> 24x24 256 color .bmp (0153 + len.w + 1618/1654/1756 bytes)
-#define RFIFO_SIZE (2*1024)
+#define RFIFO_SIZE RECV_MAX_PACKET
+// Maximum number of bytes that wait in the receive thread per connection
+static constexpr size_t RECV_THREAD_BUFFER = 64 * 1024;
 // initial send buffer size (will be resized as needed)
 #define WFIFO_SIZE (16*1024)
 
@@ -408,6 +414,64 @@ int32 recv_to_fifo(int32 fd)
 	return 0;
 }
 
+#ifndef MINICORE
+// Number of threads that send the data of the clients
+static int32 send_threads_count = 1;
+static std::unique_ptr<SendThreads> send_threads;
+
+#ifdef SOCKET_EPOLL
+// If the data of the clients is received by a thread
+static bool recv_thread_enabled = true;
+static std::unique_ptr<RecvThread> recv_thread;
+
+/// Takes the data that was received by the thread.
+static void recv_thread_take(){
+	for( int32 fd : recv_thread->ready() ){
+		if( !session_isActive( fd ) ){
+			continue;
+		}
+
+		struct socket_data* sock = session[fd];
+		bool closed;
+		std::string reason;
+		size_t len = recv_thread->take( fd, sock->rdata + sock->rdata_size, RFIFOSPACE( fd ), closed, reason );
+
+		if( len > 0 ){
+			sock->rdata_size += len;
+			sock->rdata_tick = last_tick;
+#ifdef SHOW_SERVER_STATS
+			socket_data_i += len;
+			socket_data_qi += len;
+			socket_data_ci += len;
+#endif
+		}
+
+		if( closed && len == 0 ){
+			if( !reason.empty() ){
+				ShowWarning( "Connection #%d (ip: %s) was closed: %s\n", fd, ip2str( sock->client_addr, nullptr ), reason.c_str() );
+			}
+
+			set_eof( fd );
+		}else if( closed ){
+			// The data has to be handled first
+			recv_thread->retry( fd );
+		}
+	}
+}
+#endif
+
+/// Used by the send threads.
+static int32 send_threads_func( int32 fd, const uint8* data, size_t len ){
+	int32 sent = sSend( fd, reinterpret_cast<const char*>( data ), static_cast<int32>( len ), MSG_NOSIGNAL );
+
+	if( sent == SOCKET_ERROR ){
+		return ( sErrno == S_EWOULDBLOCK || sErrno == S_EINTR ) ? 0 : -1;
+	}
+
+	return sent;
+}
+#endif
+
 int32 send_from_fifo(int32 fd)
 {
 	int32 len;
@@ -417,6 +481,28 @@ int32 send_from_fifo(int32 fd)
 
 	if( session[fd]->wdata_size == 0 )
 		return 0; // nothing to send
+
+#ifndef MINICORE
+	// The connections between the servers are still sent by the main thread
+	if( send_threads != nullptr && !session[fd]->flag.server ){
+		size_t size = session[fd]->wdata_size;
+
+		if( send_threads->send( fd, session[fd]->wdata, size ) ){
+			session[fd]->wdata_tick = last_tick;
+#ifdef SHOW_SERVER_STATS
+			socket_data_o += size;
+			socket_data_co += size;
+#endif
+		}else{
+			set_eof( fd );
+		}
+#ifdef SHOW_SERVER_STATS
+		socket_data_qo -= size;
+#endif
+		session[fd]->wdata_size = 0;
+		return 0;
+	}
+#endif
 
 	len = sSend(fd, (const char *) session[fd]->wdata, (int32)session[fd]->wdata_size, MSG_NOSIGNAL);
 
@@ -473,7 +559,13 @@ void flush_fifos(void)
 /*======================================
  *	CORE : Connection functions
  *--------------------------------------*/
-int32 connect_client(int32 listen_fd)
+
+// Maximum number of waiting connections that are accepted at once per listening socket
+#define ACCEPT_MAX 256
+
+/// Accepts one waiting connection.
+/// @return false if there is no further connection to accept
+static bool accept_client(int32 listen_fd)
 {
 	int32 fd;
 	struct sockaddr_in client_address;
@@ -483,20 +575,22 @@ int32 connect_client(int32 listen_fd)
 
 	fd = sAccept(listen_fd, (struct sockaddr*)&client_address, &len);
 	if ( fd == -1 ) {
-		ShowError("connect_client: accept failed (%s)!\n", error_msg());
-		return -1;
+		if( sErrno != S_EWOULDBLOCK ){
+			ShowError("connect_client: accept failed (%s)!\n", error_msg());
+		}
+		return false;
 	}
 	if( fd == 0 )
 	{// reserved
 		ShowError("connect_client: Socket #0 is reserved - Please report this!!!\n");
 		sClose(fd);
-		return -1;
+		return false;
 	}
 	if( fd >= MAXCONN )
 	{// socket number too big
 		ShowError("connect_client: New socket #%d is greater than can we handle! Increase the value of MAXCONN (currently %d) for your OS to fix this!\n", fd, MAXCONN);
 		sClose(fd);
-		return -1;
+		return false;
 	}
 
 	setsocketopts(fd,0);
@@ -505,7 +599,7 @@ int32 connect_client(int32 listen_fd)
 #ifndef MINICORE
 	if( ip_rules && !connect_check(ntohl(client_address.sin_addr.s_addr)) ) {
 		do_close(fd);
-		return -1;
+		return true;
 	}
 #endif
 
@@ -514,13 +608,19 @@ int32 connect_client(int32 listen_fd)
 	sFD_SET(fd,&readfds);
 #else
 	// Epoll based Event Dispatcher
+	bool added = false;
+
+#ifndef MINICORE
+	added = recv_thread != nullptr && recv_thread->add( fd );
+#endif
+
 	epevent.data.fd = fd;
 	epevent.events = EPOLLIN;
 
-	if( epoll_ctl( epfd, EPOLL_CTL_ADD, fd, &epevent ) == SOCKET_ERROR ){
+	if( !added && epoll_ctl( epfd, EPOLL_CTL_ADD, fd, &epevent ) == SOCKET_ERROR ){
 		ShowError( "connect_client: Failed to add to epoll event dispatcher for new socket #%d: %s\n", fd, error_msg() );
 		sClose( fd );
-		return -1;
+		return false;
 	}
 #endif
 
@@ -529,7 +629,23 @@ int32 connect_client(int32 listen_fd)
 	create_session(fd, recv_to_fifo, send_from_fifo, default_func_parse);
 	session[fd]->client_addr = ntohl(client_address.sin_addr.s_addr);
 
-	return fd;
+	return true;
+}
+
+void set_recv_filter( recv_filter_func filter ){
+#if defined(SOCKET_EPOLL) && !defined(MINICORE)
+	if( recv_thread != nullptr ){
+		recv_thread->set_filter( filter );
+	}
+#endif
+}
+
+int32 connect_client(int32 listen_fd)
+{
+	// Accept everybody who is waiting, otherwise only one player could connect per server cycle
+	for( int32 i = 0; i < ACCEPT_MAX && accept_client( listen_fd ); i++ );
+
+	return 0;
 }
 
 int32 make_listen_bind(uint32 ip, uint16 port)
@@ -570,7 +686,7 @@ int32 make_listen_bind(uint32 ip, uint16 port)
 		ShowError("make_listen_bind: bind failed (socket #%d, %s)!\n", fd, error_msg());
 		exit(EXIT_FAILURE);
 	}
-	result = sListen(fd,5);
+	result = sListen(fd,SOMAXCONN);
 	if( result == SOCKET_ERROR ) {
 		ShowError("make_listen_bind: listen failed (socket #%d, %s)!\n", fd, error_msg());
 		exit(EXIT_FAILURE);
@@ -892,6 +1008,38 @@ int32 WFIFOSET(int32 fd, size_t len)
 	return 0;
 }
 
+int32 loop_metric_interval = 0;
+int32 loop_metric_slow = 100;
+t_tick socket_wait_time = 0;
+
+/// Counts the open connections and the data that waits to be sent.
+struct s_socket_metric socket_metric( void ){
+	struct s_socket_metric metric = {};
+
+	for( int32 i = 1; i < fd_max; i++ ){
+		if( session[i] == nullptr ){
+			continue;
+		}
+
+		metric.sessions++;
+
+		size_t queued = session[i]->wdata_size;
+
+#ifndef MINICORE
+		if( send_threads != nullptr ){
+			queued += send_threads->waiting( i );
+		}
+#endif
+
+		metric.queued += queued;
+		if( queued > metric.queued_max ){
+			metric.queued_max = queued;
+		}
+	}
+
+	return metric;
+}
+
 int32 do_sockets(t_tick next)
 {
 #ifndef SOCKET_EPOLL
@@ -914,6 +1062,10 @@ int32 do_sockets(t_tick next)
 			session[i]->func_send(i);
 	}
 #endif
+
+	t_tick wait_start = loop_metric_interval > 0 ? gettick_nocache() : 0;
+
+	socket_wait_time = 0;
 
 #ifndef SOCKET_EPOLL
 	// Select based Event Dispatcher
@@ -949,6 +1101,10 @@ int32 do_sockets(t_tick next)
 	}
 #endif
 
+	if( loop_metric_interval > 0 ){
+		socket_wait_time = gettick_nocache() - wait_start;
+	}
+
 	last_tick = time(nullptr);
 
 #if defined(WIN32)
@@ -965,6 +1121,14 @@ int32 do_sockets(t_tick next)
 	for( i = 0; i < ret; i++ ){
 		struct epoll_event *it = &epevents[i];
 		int32 fd = it->data.fd;
+
+#ifndef MINICORE
+		if( recv_thread != nullptr && fd == recv_thread->wake_fd() ){
+			recv_thread_take();
+			continue;
+		}
+#endif
+
 		struct socket_data *sock = session[fd];
 
 		if( !sock ){
@@ -1419,6 +1583,18 @@ int32 socket_config_read(const char* cfgName)
 			ddos_count = atoi(w2);
 		else if (!strcmpi(w1,"ddos_autoreset"))
 			ddos_autoreset = atoi(w2);
+		else if( !strcmpi( w1, "loop_metric_interval" ) )
+			loop_metric_interval = max( atoi( w2 ), 0 );
+		else if( !strcmpi( w1, "loop_metric_slow" ) )
+			loop_metric_slow = max( atoi( w2 ), 0 );
+#ifdef SOCKET_EPOLL
+		else if( !strcmpi( w1, "recv_thread" ) )
+			recv_thread_enabled = config_switch( w2 ) != 0;
+		else if( !strcmpi( w1, "packet_flood_limit" ) )
+			packet_flood_limit = atoi( w2 );
+#endif
+		else if( !strcmpi( w1, "send_threads" ) )
+			send_threads_count = cap_value( atoi( w2 ), 0, 16 );
 		else if (!strcmpi(w1,"debug"))
 			access_debug = config_switch(w2);
 		else if (!strcmpi(w1, "dnsbl_enabled"))
@@ -1478,6 +1654,13 @@ void socket_final(void)
 		if(session[i])
 			do_close(i);
 
+#ifndef MINICORE
+	send_threads = nullptr;
+#ifdef SOCKET_EPOLL
+	recv_thread = nullptr;
+#endif
+#endif
+
 	// session[0]
 	aFree(session[0]->rdata);
 	aFree(session[0]->wdata);
@@ -1519,6 +1702,18 @@ void do_close(int32 fd)
 	epevent.data.fd = fd;
 	epevent.events = EPOLLIN;
 	epoll_ctl( epfd, EPOLL_CTL_DEL, fd, &epevent ); // removing the socket from epoll when it's being closed is not required but recommended
+#endif
+
+#ifndef MINICORE
+#ifdef SOCKET_EPOLL
+	if( recv_thread != nullptr ){
+		recv_thread->remove( fd );
+	}
+#endif
+
+	if( send_threads != nullptr ){
+		send_threads->close( fd ); // the socket can not be closed while a thread uses it
+	}
 #endif
 
 	sShutdown(fd, SHUT_RDWR); // Disallow further reads/writes
@@ -1665,6 +1860,9 @@ void socket_init(void)
 	// Get initial local ips
 	naddr_ = socket_getips(addr_,16);
 
+	// Has to be read before the buffer for epoll_maxevents is allocated
+	socket_config_read(SOCKET_CONF_FILENAME);
+
 #ifndef SOCKET_EPOLL
 	// Select based Event Dispatcher:
 	sFD_ZERO(&readfds);
@@ -1688,8 +1886,6 @@ void socket_init(void)
 	memset(send_shortlist_set, 0, sizeof(send_shortlist_set));
 #endif
 
-	socket_config_read(SOCKET_CONF_FILENAME);
-
 	// initialise last send-receive tick
 	last_tick = time(nullptr);
 
@@ -1702,6 +1898,31 @@ void socket_init(void)
 	memset(connect_history, 0, sizeof(connect_history));
 	add_timer_func_list(connect_check_clear, "connect_check_clear");
 	add_timer_interval(gettick()+1000, connect_check_clear, 0, 0, 5*60*1000);
+
+	if( send_threads_count > 0 ){
+		send_threads = std::make_unique<SendThreads>( send_threads_func, MAXCONN, WFIFO_MAX );
+
+		if( send_threads->start( send_threads_count ) == 0 ){
+			send_threads = nullptr;
+		}
+	}
+
+#ifdef SOCKET_EPOLL
+	if( recv_thread_enabled ){
+		recv_thread = std::make_unique<RecvThread>( MAXCONN, RECV_THREAD_BUFFER );
+
+		if( recv_thread->start() ){
+			epevent.data.fd = recv_thread->wake_fd();
+			epevent.events = EPOLLIN;
+
+			if( epoll_ctl( epfd, EPOLL_CTL_ADD, recv_thread->wake_fd(), &epevent ) == SOCKET_ERROR ){
+				recv_thread = nullptr;
+			}
+		}else{
+			recv_thread = nullptr;
+		}
+	}
+#endif
 #endif
 
 	ShowInfo("Server supports up to '" CL_WHITE "%u" CL_RESET "' concurrent connections.\n", rlim_cur);

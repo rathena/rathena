@@ -4,6 +4,8 @@
 #include "loginlog.hpp"
 
 #include <cstdlib> // exit
+#include <ctime>
+#include <memory>
 #include <string>
 
 #include <common/cbasetypes.hpp>
@@ -11,6 +13,7 @@
 #include <common/showmsg.hpp>
 #include <common/socket.hpp>
 #include <common/sql.hpp>
+#include <common/sqlthreads.hpp>
 #include <common/strlib.hpp>
 
 
@@ -23,6 +26,8 @@ std::string log_login_db = "loginlog";
 std::string log_codepage = "";
 
 static Sql* sql_handle = nullptr;
+// Writes the log to the database, nullptr if the main loop does it
+static std::unique_ptr<SqlThreads> log_threads;
 static bool enabled = false;
 
 
@@ -37,6 +42,11 @@ unsigned long loginlog_failedattempts(uint32 ip, uint32 minutes) {
 
 	if( !enabled )
 		return 0;
+
+	// The failed attempts that were just logged have to be counted as well
+	if( log_threads != nullptr ){
+		log_threads->wait();
+	}
 
 	if( SQL_ERROR == Sql_Query(sql_handle, "SELECT count(*) FROM `%s` WHERE `ip` = '%s' AND (`rcode` = '0' OR `rcode` = '1') AND `time` > NOW() - INTERVAL %d MINUTE",
 		log_login_db.c_str(), ip2str(ip,nullptr), minutes) )// how many times failed account? in one ip.
@@ -63,7 +73,6 @@ unsigned long loginlog_failedattempts(uint32 ip, uint32 minutes) {
 void login_log(uint32 ip, const char* username, int32 rcode, const char* message) {
 	char esc_username[NAME_LENGTH*2+1];
 	char esc_message[255*2+1];
-	int32 retcode;
 
 	if( !enabled )
 		return;
@@ -71,12 +80,17 @@ void login_log(uint32 ip, const char* username, int32 rcode, const char* message
 	Sql_EscapeStringLen(sql_handle, esc_username, username, strnlen(username, NAME_LENGTH));
 	Sql_EscapeStringLen(sql_handle, esc_message, message, strnlen(message, 255));
 
-	retcode = Sql_Query(sql_handle,
-		"INSERT INTO `%s`(`time`,`ip`,`user`,`rcode`,`log`) VALUES (NOW(), '%s', '%s', '%d', '%s')",
-		log_login_db.c_str(), ip2str(ip,nullptr), esc_username, rcode, esc_message);
+	StringBuf buf;
 
-	if( retcode != SQL_SUCCESS )
-		Sql_ShowDebug(sql_handle);
+	StringBuf_Init( &buf );
+	StringBuf_Printf( &buf, "INSERT INTO `%s`(`time`,`ip`,`user`,`rcode`,`log`) VALUES (FROM_UNIXTIME(%" PRId64 "), '%s', '%s', '%d', '%s')",
+		log_login_db.c_str(), static_cast<int64>( time( nullptr ) ), ip2str(ip,nullptr), esc_username, rcode, esc_message );
+
+	if( log_threads != nullptr ){
+		log_threads->query( 0, StringBuf_Value( &buf ) );
+	}else if( SQL_ERROR == Sql_QueryStr( sql_handle, StringBuf_Value( &buf ) ) ){
+		Sql_ShowDebug( sql_handle );
+	}
 }
 
 /**
@@ -135,6 +149,14 @@ bool loginlog_init(void) {
 	if( !log_codepage.empty() && SQL_ERROR == Sql_SetEncoding(sql_handle, log_codepage.c_str()) )
 		Sql_ShowDebug(sql_handle);
 
+	if( sql_threads > 0 ){
+		log_threads = std::make_unique<SqlThreads>( "log" );
+
+		if( !log_threads->start( 1, { log_db_hostname, log_db_port, log_db_username, log_db_password, log_db_database, log_codepage } ) ){
+			log_threads = nullptr;
+		}
+	}
+
 	enabled = true;
 
 	return true;
@@ -147,6 +169,7 @@ bool loginlog_init(void) {
  * @return true success
  */
 bool loginlog_final(void) {
+	log_threads = nullptr;
 	Sql_Free(sql_handle);
 	sql_handle = nullptr;
 	return true;

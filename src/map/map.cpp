@@ -9,6 +9,7 @@
 #include <config/core.hpp>
 
 #include <common/cbasetypes.hpp>
+#include <common/consolethread.hpp>
 #include <common/cli.hpp>
 #include <common/core.hpp>
 #include <common/ers.hpp>
@@ -18,6 +19,7 @@
 #include <common/random.hpp>
 #include <common/showmsg.hpp>
 #include <common/socket.hpp> // WFIFO*()
+#include <common/sqlthreads.hpp>
 #include <common/strlib.hpp>
 #include <common/timer.hpp>
 #include <common/utilities.hpp>
@@ -4201,6 +4203,8 @@ int32 map_config_read(const char *cfgName)
 			enable_spy = config_switch(w2);
 		else if (strcmpi(w1, "use_grf") == 0)
 			enable_grf = config_switch(w2);
+		else if( strcmpi( w1, "console_thread" ) == 0 )
+			console_thread_enabled = config_switch( w2 ) != 0;
 		else if (strcmpi(w1, "console_msg_log") == 0)
 			console_msg_log = atoi(w2);//[Ind]
 		else if (strcmpi(w1, "console_log_filepath") == 0)
@@ -4395,6 +4399,31 @@ int32 inter_config_read(const char *cfgName)
 /*=======================================
  *  MySQL Init
  *---------------------------------------*/
+// Runs the queries that the server does not have to wait for, nullptr if the main loop does it
+static std::unique_ptr<SqlThreads> map_threads;
+
+void map_sql_query( uint32 key, const char* format, ... ){
+	StringBuf buf;
+	va_list args;
+
+	StringBuf_Init( &buf );
+	va_start( args, format );
+	StringBuf_Vprintf( &buf, format, args );
+	va_end( args );
+
+	if( map_threads != nullptr ){
+		map_threads->query( key, StringBuf_Value( &buf ) );
+	}else if( SQL_ERROR == Sql_QueryStr( mmysql_handle, StringBuf_Value( &buf ) ) ){
+		Sql_ShowDebug( mmysql_handle );
+	}
+}
+
+void map_sql_wait(){
+	if( map_threads != nullptr ){
+		map_threads->wait();
+	}
+}
+
 int32 map_sql_init(void)
 {
 	// main db connection
@@ -4421,12 +4450,22 @@ int32 map_sql_init(void)
 		if ( SQL_ERROR == Sql_SetEncoding(qsmysql_handle, default_codepage.c_str()) )
 			Sql_ShowDebug(qsmysql_handle);
 	}
+
+	if( sql_threads > 0 ){
+		map_threads = std::make_unique<SqlThreads>( "database" );
+
+		if( !map_threads->start( sql_threads, { map_server_ip, static_cast<uint16>( map_server_port ), map_server_id, map_server_pw, map_server_db, default_codepage } ) ){
+			map_threads = nullptr;
+		}
+	}
+
 	return 0;
 }
 
 int32 map_sql_close(void)
 {
 	ShowStatus("Close Map DB Connection....\n");
+	map_threads = nullptr;
 	Sql_Free(mmysql_handle);
 	Sql_Free(qsmysql_handle);
 	mmysql_handle = nullptr;
@@ -4435,6 +4474,7 @@ int32 map_sql_close(void)
 	if (log_config.sql_logs)
 	{
 		ShowStatus("Close Log DB Connection....\n");
+		log_threads_stop();
 		Sql_Free(logmysql_handle);
 		logmysql_handle = nullptr;
 	}
@@ -4460,6 +4500,8 @@ int32 log_sql_init(void)
 	if( !default_codepage.empty() )
 		if ( SQL_ERROR == Sql_SetEncoding(logmysql_handle, default_codepage.c_str()) )
 			Sql_ShowDebug(logmysql_handle);
+
+	log_threads_start( { log_db_ip, log_db_port, log_db_id, log_db_pw, log_db_db, default_codepage } );
 
 	return 0;
 }

@@ -4,14 +4,17 @@
 #ifndef CHAR_HPP
 #define CHAR_HPP
 
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <vector>
 
+#include <common/sql.hpp>
 #include <common/core.hpp> // CORE_ST_LAST
 #include <common/mmo.hpp>
 #include <common/msg_conf.hpp>
 #include <common/packets.hpp>
+#include <common/sqlthreads.hpp>
 #include <common/timer.hpp>
 #include <config/core.hpp>
 
@@ -205,6 +208,8 @@ struct CharServ_Config {
 	int32 mail_return_empty;
 
 	int32 allowed_job_flag;
+	int32 save_threads; ///Number of threads that save characters
+	int32 save_batch; ///Maximum number of saves in a transaction
 	int32 clear_parties;
 };
 extern struct CharServ_Config charserv_config;
@@ -274,6 +279,8 @@ struct char_session_data {
 	time_t unban_time[MAX_CHARS];
 	int32 charblock_timer;
 	uint8 flag; // &1 - Retrieving guild bound items
+	uint32 loading; // number of requests that are running in a thread. No packets are handled until they are finished.
+	uint32 loading_id; // unique number of the session, 0 until the first request
 };
 
 std::unordered_map<uint32, std::shared_ptr<struct mmo_charstatus>>& char_get_chardb();
@@ -303,30 +310,81 @@ TIMER_FUNC(char_chardb_waiting_disconnect);
 
 int32 char_mmo_gender(const struct char_session_data *sd, const struct mmo_charstatus *p, char sex);
 int32 char_mmo_char_tobuf( CHARACTER_INFO& info, mmo_charstatus& p );
+void char_save_init( const struct s_sql_login& login );
+/// Finishes all saves
+void char_save_final();
+/// Saves data of characters in own threads. The saves of an account run one after the other in the order they were added.
+/// Data that was saved before can be loaded in the same way.
+/// @param save: Runs in the thread. Can only use its handle and data that was copied, returns whether it was successful.
+///	It runs again if the transaction failed.
+/// @param done: Runs in the main thread afterwards.
+void char_save_run( uint32 account_id, SqlThreads::save_func save, SqlThreads::saved_func done = nullptr );
+/// Like char_save_run, but it runs after everything that was added before for any account. It is needed to change data of several accounts.
+void char_save_run_after_all( uint32 account_id, SqlThreads::save_func save, SqlThreads::saved_func done = nullptr );
+/// Like char_save_run if only the character is known
+void char_save_run_char( uint32 char_id, SqlThreads::save_func save, SqlThreads::saved_func done = nullptr );
+/// Runs a part of a save completely or not at all, also if the tables of the other parts do not support transactions
+bool char_save_transaction( Sql* handle, const std::function<bool()>& func );
+/// Like char_save_run for a query without a result
+void char_save_query( uint32 account_id, std::string query );
+/// Waits until everything that was added so far is saved
+void char_save_wait();
 int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p);
-int32 char_mmo_char_fromsql(uint32 char_id, struct mmo_charstatus* p, bool load_everything);
-int32 char_mmo_chars_fromsql( char_session_data& sd, CHARACTER_INFO chars[], uint8* count = nullptr );
-enum e_char_del_response char_delete(struct char_session_data* sd, uint32 char_id);
-int32 char_rename_char_sql(struct char_session_data *sd, uint32 char_id);
-int32 char_divorce_char_sql(int32 partner_id1, int32 partner_id2);
-int32 char_memitemdata_to_sql(const struct item items[], int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id);
-bool char_memitemdata_from_sql(struct s_storage* p, int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id);
+/// Loads a character. It does not use anything else of the main thread, so it can run in a thread.
+/// @param db_sex: Receives the gender that is in the database
+bool char_mmo_char_load( Sql* handle, uint32 char_id, struct mmo_charstatus* p, bool load_everything, char& db_sex );
+/// Has to be called in the main thread after a character was loaded
+void char_mmo_char_loaded( struct mmo_charstatus* p, bool load_everything, char db_sex );
+/// Calls done with the data of the character, which is loaded in a thread if it is not in the memory
+/// done receives nullptr if the character does not exist
+void char_load_for_map( uint32 account_id, uint32 char_id, std::function<void( std::shared_ptr<struct mmo_charstatus> char_data )> done );
+/// Character of the list that is sent to the client
+struct s_char_list_entry{
+	struct mmo_charstatus status;
+	char db_sex;
+};
+
+using char_list = std::vector<s_char_list_entry>;
+
+/// Loads the characters of an account. It does not use anything else of the main thread, so it can run in a thread.
+bool char_mmo_chars_load( Sql* handle, uint32 account_id, char_list& list );
+/// Creates the list for the client
+/// @param loaded: Characters that were already loaded or nullptr to load them now
+int32 char_mmo_chars_tobuf( char_session_data& sd, const char_list& list, CHARACTER_INFO chars[], uint8* count = nullptr );
+/// Deletes a character
+/// @param done: Receives the result
+void char_delete( uint32 account_id, uint32 char_id, std::function<void( enum e_char_del_response )> done );
+/// Renames a character to the new name of the session
+/// @param done: Receives the result for the client
+void char_rename_char_sql( char_session_data& sd, uint32 char_id, std::function<void( int32 result )> done );
+void char_divorce_char_sql( int32 partner_id1, int32 partner_id2 );
+int32 char_memitemdata_to_sql(Sql* handle, const struct item items[], int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id);
+bool char_memitemdata_from_sql(Sql* handle, struct s_storage* p, int32 max, int32 id, enum storage_type tableswitch, uint8 stor_id);
 
 int32 char_married(int32 pl1,int32 pl2);
-int32 char_child(int32 parent_id, int32 child_id);
-int32 char_family(int32 pl1,int32 pl2,int32 pl3);
+/// Runs in a thread
+int32 char_child( Sql* handle, int32 parent_id, int32 child_id );
+/// Runs in a thread
+int32 char_family( Sql* handle, int32 cid1, int32 cid2, int32 cid3 );
 
 //extern bool char_gm_read;
-int32 char_loadName(uint32 char_id, char* name);
-int32 char_check_char_name(char * name, char * esc_name);
+/// Reads the name of a character. Runs in a thread
+bool char_load_name( Sql* handle, uint32 char_id, char* name );
+/// Checks the characters of a name
+int32 char_check_char_name( char* name );
+/// Checks if there is a character with this name. Can run in a thread.
+/// @return 0 if the name is free, otherwise the same results as char_check_char_name
+int32 char_check_char_name_used( Sql* handle, const char* esc_name );
 
 bool char_pincode_decrypt( uint32 userSeed, char* pin );
 int32 char_pincode_compare( int32 fd, char_session_data& sd, char* pin );
 void char_auth_ok(int32 fd, struct char_session_data *sd);
 void char_set_charselect(uint32 account_id);
-void char_read_fame_list(void);
+void char_read_fame_list( std::function<void()> done = nullptr );
 
-int32 char_make_new_char( struct char_session_data* sd, char* name_, int32 str, int32 agi, int32 vit, int32 int_, int32 dex, int32 luk, int32 slot, int32 hair_color, int32 hair_style, int16 start_job, int32 sex );
+/// Creates a character
+/// @param done: Receives the new character or an error for the client
+void char_make_new_char( const char_session_data& sd, const char* name_, int32 str, int32 agi, int32 vit, int32 int_, int32 dex, int32 luk, int32 slot, int32 hair_color, int32 hair_style, int16 start_job, int32 sex, std::function<void( int32 error, struct mmo_charstatus* new_char )> done );
 
 void char_set_session_flag_(int32 account_id, int32 val, bool set);
 #define char_set_session_flag(account_id, val)   ( char_set_session_flag_((account_id), (val), true)  )

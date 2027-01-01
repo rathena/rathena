@@ -18124,6 +18124,9 @@ int32 buildin_query_sql_sub(struct script_state* st, Sql* handle)
 }
 
 BUILDIN_FUNC(query_sql) {
+	// The query has to see everything that was written before
+	map_sql_wait();
+
 	return buildin_query_sql_sub(st, qsmysql_handle);
 }
 
@@ -18133,6 +18136,9 @@ BUILDIN_FUNC(query_logsql) {
 		script_pushint(st,-1);
 		return SCRIPT_CMD_FAILURE;
 	}
+
+	// The query has to see everything that was logged before
+	log_threads_wait();
 
 	return buildin_query_sql_sub(st, logmysql_handle);
 }

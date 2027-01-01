@@ -60,6 +60,7 @@ t_tick addtick_timer(int32 tid, t_tick tick);
 t_tick settick_timer(int32 tid, t_tick tick);
 
 int32 add_timer_func_list(TimerFunc func, const char* name);
+const char* search_timer_func_list(TimerFunc func);
 
 unsigned long get_uptime(void);
 
@@ -69,6 +70,17 @@ void split_time(int32 time, int32* year, int32* month, int32* day, int32* hour, 
 double solve_time(char* modif_p);
 
 t_tick do_timer(t_tick tick);
+
+// What the timers did, for the loop metric (see core.cpp). Only counted while enabled is set.
+struct s_timer_metric{
+	bool enabled;
+	uint32 run; ///< Timers executed since the start
+	t_tick slowest_time; ///< Longest timer of the current do_timer call in ms
+	TimerFunc slowest; ///< Function of this timer
+};
+extern struct s_timer_metric timer_metric;
+size_t timer_count( void );
+
 void timer_init(void);
 void timer_final(void);
 

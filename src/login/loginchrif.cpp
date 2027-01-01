@@ -5,6 +5,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include <common/showmsg.hpp> //show notice
 #include <common/socket.hpp> //wfifo session
@@ -148,10 +149,8 @@ int32 logchrif_parse_ackusercount(int32 fd, int32 id){
  * Transmit account data to char_server
  * S 2717 aid.W email.40B exp_time.L group_id.B char_slot.B birthdate.11B pincode.5B pincode_change.L
  *  isvip.1B char_vip.1B max_billing.1B (tot 75)  
- * @return -1 : account not found, 1:success
  */
-int32 logchrif_send_accdata(int32 fd, uint32 aid) {
-	struct mmo_account acc;
+static void logchrif_send_accdata( int32 fd, const struct mmo_account& acc ){
 	time_t expiration_time = 0;
 	char email[40] = "";
 	int32 group_id = 0;
@@ -159,37 +158,32 @@ int32 logchrif_send_accdata(int32 fd, uint32 aid) {
 	char pincode[PINCODE_LENGTH+1];
 	char isvip = false;
 	uint8 char_slots = MIN_CHARS, char_vip = 0, char_billing = MAX_CHAR_BILLING;
-	AccountDB* accounts = login_get_accounts_db();
 
 	memset(pincode,0,PINCODE_LENGTH+1);
-	if( !accounts->load_num(accounts, &acc, aid) )
-		return -1;
-	else {
-		safestrncpy(email, acc.email, sizeof(email));
-		expiration_time = acc.expiration_time;
-		group_id = acc.group_id;
+	safestrncpy(email, acc.email, sizeof(email));
+	expiration_time = acc.expiration_time;
+	group_id = acc.group_id;
 
-		safestrncpy(birthdate, acc.birthdate, sizeof(birthdate));
-		safestrncpy(pincode, acc.pincode, sizeof(pincode));
-		char_slots = login_config.char_per_account;
+	safestrncpy(birthdate, acc.birthdate, sizeof(birthdate));
+	safestrncpy(pincode, acc.pincode, sizeof(pincode));
+	char_slots = login_config.char_per_account;
 
-		// Respect account information from login-server
-		if( acc.char_slots > 0 ){
-			char_slots = acc.char_slots;
-		}
+	// Respect account information from login-server
+	if( acc.char_slots > 0 ){
+		char_slots = acc.char_slots;
+	}
 
 #ifdef VIP_ENABLE
-		char_vip = login_config.vip_sys.char_increase;
-		if( acc.vip_time > time(nullptr) ) {
-			isvip = true;
-			char_slots += char_vip;
-		}
-#endif
+	char_vip = login_config.vip_sys.char_increase;
+	if( acc.vip_time > time(nullptr) ) {
+		isvip = true;
+		char_slots += char_vip;
 	}
+#endif
 
 	WFIFOHEAD(fd,75);
 	WFIFOW(fd,0) = 0x2717;
-	WFIFOL(fd,2) = aid;
+	WFIFOL(fd,2) = acc.account_id;
 	safestrncpy(WFIFOCP(fd,6), email, 40);
 	WFIFOL(fd,46) = (uint32)expiration_time;
 	WFIFOB(fd,50) = (unsigned char)group_id;
@@ -201,7 +195,6 @@ int32 logchrif_send_accdata(int32 fd, uint32 aid) {
 	WFIFOB(fd,73) = char_vip;
 	WFIFOB(fd,74) = char_billing;
 	WFIFOSET(fd,75);
-	return 1;
 }
 
 /**
@@ -221,7 +214,7 @@ int32 logchrif_sendvipdata(int32 fd, struct mmo_account* acc, unsigned char flag
 	WFIFOL(fd,11) = acc->group_id; //new group id
 	WFIFOL(fd,15) = mapfd; //link to mapserv
 	WFIFOSET(fd,19);
-	logchrif_send_accdata(fd,acc->account_id); //refresh char with new setting
+	logchrif_send_accdata(fd,*acc); //refresh char with new setting
 #endif
 	return 1;
 }
@@ -239,8 +232,20 @@ int32 logchrif_parse_reqaccdata(int32 fd, int32 id, char *ip){
 	else {
 		uint32 aid = RFIFOL(fd,2);
 		RFIFOSKIP(fd,6);
-		if( logchrif_send_accdata(fd,aid) < 0 )
-			ShowNotice("Char-server '%s': account %d NOT found (ip: %s).\n", ch_server[id].name, aid, ip);
+		std::string address = ip;
+
+		account_load( login_get_accounts_db(), aid, [fd, id, aid, address]( const struct mmo_account* acc ){
+			// The char-server could be gone
+			if( !session_isActive( fd ) || ch_server[id].fd != fd ){
+				return;
+			}
+
+			if( acc != nullptr ){
+				logchrif_send_accdata( fd, *acc );
+			}else{
+				ShowNotice( "Char-server '%s': account %d NOT found (ip: %s).\n", ch_server[id].name, aid, address.c_str() );
+			}
+		} );
 	}
 	return 1;
 }

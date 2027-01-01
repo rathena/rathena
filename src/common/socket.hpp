@@ -18,11 +18,17 @@
 #endif
 
 #include "cbasetypes.hpp"
+#include "recvthread.hpp"
 #include "malloc.hpp"
 #include "timer.hpp" // t_tick
 
 #ifndef MAXCONN
-	#define MAXCONN FD_SETSIZE
+	#ifdef SOCKET_EPOLL
+		// epoll is not limited to FD_SETSIZE, which is 1024 on Linux
+		#define MAXCONN 4096
+	#else
+		#define MAXCONN FD_SETSIZE
+	#endif
 #endif
 
 #define FIFOSIZE_SERVERLINK 256*1024
@@ -142,6 +148,19 @@ int32 RFIFOSKIP(int32 fd, size_t len);
 
 int32 do_sockets(t_tick next);
 void do_close(int32 fd);
+// Settings of the loop metric (see core.cpp)
+extern int32 loop_metric_interval;
+extern int32 loop_metric_slow;
+// Time the last do_sockets call has waited for data in ms, only measured with the loop metric
+extern t_tick socket_wait_time;
+
+struct s_socket_metric{
+	int32 sessions; ///< Open connections
+	size_t queued; ///< Unsent bytes of all connections
+	size_t queued_max; ///< Unsent bytes of the connection that has the most
+};
+struct s_socket_metric socket_metric( void );
+
 void socket_init(void);
 void socket_final(void);
 
@@ -150,6 +169,8 @@ extern void flush_fifos(void);
 extern void set_nonblocking(int32 fd, unsigned long yes);
 
 void set_defaultparse(ParseFunc defaultparse);
+/// Sets the function that checks the packets of the clients in the receive thread. It is not used without this thread.
+void set_recv_filter( recv_filter_func filter );
 
 
 /// Server operation request

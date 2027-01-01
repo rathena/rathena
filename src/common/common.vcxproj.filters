@@ -62,6 +62,15 @@
     <ClInclude Include="random.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="consolethread.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="recvthread.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="sendthreads.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="showmsg.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -71,7 +80,13 @@
     <ClInclude Include="sql.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="sqlthreads.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="strlib.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="threads.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="timer.hpp">
@@ -130,6 +145,15 @@
     <ClCompile Include="random.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="consolethread.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="recvthread.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="sendthreads.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="showmsg.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -139,7 +163,13 @@
     <ClCompile Include="sql.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="sqlthreads.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="strlib.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="threads.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="timer.cpp">

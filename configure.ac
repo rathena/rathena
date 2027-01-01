@@ -60,11 +60,11 @@ AC_ARG_ENABLE(
 AC_ARG_ENABLE(
 	[epoll],
 	AC_HELP_STRING(
-		[--enable-epoll],
-		[use epoll(4) on Linux]
+		[--disable-epoll],
+		[do not use epoll(4) on Linux (enabled by default, select is used otherwise)]
 	),
 	[enable_epoll=$enableval],
-	[enable_epoll=no]
+	[enable_epoll=auto]
 )
 if test x$enable_epoll = xno; then
 	have_linux_epoll=no

@@ -12,6 +12,8 @@
 #include "database.hpp"
 #include "ers.hpp"
 #include "socket.hpp"
+#include "consolethread.hpp"
+#include "threads.hpp"
 #include "timer.hpp"
 #include "sql.hpp"
 #endif
@@ -120,7 +122,8 @@ static void sig_proc(int32 sn) {
 		if (++is_called > 3)
 			exit(EXIT_SUCCESS);
 		if( global_core != nullptr ){
-			global_core->signal_shutdown();
+			// The signal can interrupt the main thread at any point, for example inside of the memory manager
+			global_core->request_shutdown();
 		}
 		break;
 	case SIGSEGV:
@@ -330,6 +333,57 @@ void usercheck(void)
 #endif
 }
 
+#ifndef MINICORE
+/**
+ * Writes how busy the main loop is to the console: a summary every loop_metric_interval seconds and a warning for every
+ * round that took loop_metric_slow milliseconds or more. The time that the server waits for data is not counted.
+ * @param start: When the round started
+ * @param timers_done: When the timers of this round were done
+ */
+static void loop_metric( t_tick start, t_tick timers_done ){
+	static t_tick since = 0, max_time = 0;
+	static uint32 rounds = 0, timers_run = 0;
+	static bool max_in_timers = false;
+
+	t_tick end = gettick_nocache();
+	t_tick timers = timers_done - start;
+	t_tick network = i64max( end - timers_done - socket_wait_time, 0 );
+	t_tick total = timers + network;
+
+	if( since == 0 ){
+		since = start;
+	}
+
+	rounds++;
+	if( total > max_time ){
+		max_time = total;
+		max_in_timers = timers >= network;
+	}
+
+	if( loop_metric_slow > 0 && total >= loop_metric_slow ){
+		ShowWarning( "[LOOPMETRIC] slow round: %" PRtf " ms, timers %" PRtf " ms (longest: %s, %" PRtf " ms), network %" PRtf " ms\n",
+			total, timers, timer_metric.slowest != nullptr ? search_timer_func_list( timer_metric.slowest ) : "none", timer_metric.slowest_time, network );
+	}
+
+	if( end - since < (t_tick)loop_metric_interval * 1000 ){
+		return;
+	}
+
+	struct s_socket_metric sockets = socket_metric();
+	unsigned long uptime = get_uptime();
+
+	ShowInfo( "[LOOPMETRIC] %s uptime=%lud%02luh rounds=%u longest_ms=%" PRtf " (%s) timers_run=%u timers=%" PRIuPTR " sessions=%d unsent_kb=%" PRIuPTR " unsent_max_kb=%" PRIuPTR " memory_mb=%" PRIuPTR "\n",
+		SERVER_NAME, uptime / 86400, uptime % 86400 / 3600, rounds, max_time, max_in_timers ? "timers" : "network",
+		timer_metric.run - timers_run, timer_count(), sockets.sessions, sockets.queued / 1024, sockets.queued_max / 1024, malloc_usage() / 1024 );
+	ThreadMetric::show_all( end - since );
+
+	since = end;
+	max_time = 0;
+	rounds = 0;
+	timers_run = timer_metric.run;
+}
+#endif
+
 int32 Core::start( int32 argc, char **argv ){
 	if( this->get_status() != e_core_status::NOT_STARTED) {
 		ShowFatalError( "Core was already started and cannot be started again!\n" );
@@ -384,15 +438,35 @@ int32 Core::start( int32 argc, char **argv ){
 		this->set_status( e_core_status::RUNNING );
 #ifndef MINICORE
 		if( !this->m_run_once ){
+			console_thread_start();
+
 			// Main runtime cycle
 			while( this->get_status() == e_core_status::RUNNING ){
-				t_tick next = do_timer( gettick_nocache() );
+				t_tick start = gettick_nocache();
+				t_tick next = do_timer( start );
 
-				this->handle_main( next );
+				if( thread_results_func != nullptr ){
+					next = thread_results_func( next );
+				}
+
+				// The web-server waits for data in threads of its own
+				if( loop_metric_interval > 0 && this->m_type != e_core_type::WEB ){
+					t_tick timers_done = gettick_nocache();
+
+					timer_metric.enabled = true;
+					this->handle_main( next );
+					loop_metric( start, timers_done );
+				}else{
+					this->handle_main( next );
+				}
 			}
 		}
 #endif
 		this->set_status( e_core_status::STOPPING );
+	}
+
+	if( this->m_shutdown_requested ){
+		this->handle_shutdown();
 	}
 
 	this->set_status( e_core_status::SERVER_FINALIZING );
@@ -476,6 +550,11 @@ void Core::signal_crash(){
 		this->handle_crash();
 	}
 
+}
+
+void Core::request_shutdown(){
+	this->m_shutdown_requested = true;
+	this->set_status( e_core_status::STOPPING );
 }
 
 void Core::signal_shutdown(){
