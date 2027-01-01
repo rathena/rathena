@@ -3,6 +3,8 @@
 
 #include "map.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <cmath>
 
@@ -112,6 +114,7 @@ static DBMap* bossid_db=nullptr; /// int32 id -> mob_data* (MVP db)
 static DBMap* map_db=nullptr; /// uint32 mapindex -> struct map_data*
 static DBMap* nick_db=nullptr; /// uint32 char_id -> struct charid2nick* (requested names of offline characters)
 static DBMap* charid_db=nullptr; /// uint32 char_id -> map_session_data*
+static std::unordered_multimap<std::string, map_session_data*> charname_db; /// name in lower case -> map_session_data*
 static DBMap* regen_db=nullptr; /// int32 id -> block_list* (status_natural_heal processing)
 static DBMap* map_msg_db=nullptr;
 
@@ -2162,6 +2165,27 @@ void map_reqnickdb(map_session_data * sd, int32 charid)
 	chrif_searchcharid(charid);
 }
 
+/// Key of charname_db. Several characters can have the same key, if their names only differ in upper and lower case.
+static std::string map_charname_key( const char* name ){
+	std::string key = name;
+
+	std::transform( key.begin(), key.end(), key.begin(), []( unsigned char c ){ return static_cast<char>( std::tolower( c ) ); } );
+
+	return key;
+}
+
+static void map_delcharname( map_session_data* sd ){
+	auto range = charname_db.equal_range( map_charname_key( sd->status.name ) );
+
+	for( auto it = range.first; it != range.second; ){
+		if( it->second == sd ){
+			it = charname_db.erase( it );
+		}else{
+			++it;
+		}
+	}
+}
+
 /*==========================================
  * add bl to id_db
  *------------------------------------------*/
@@ -2174,6 +2198,8 @@ void map_addiddb(block_list *bl)
 		TBL_PC* sd = (TBL_PC*)bl;
 		idb_put(pc_db,sd->id,sd);
 		uidb_put(charid_db,sd->status.char_id,sd);
+		map_delcharname( sd );
+		charname_db.emplace( map_charname_key( sd->status.name ), sd );
 	}
 	else if( bl->type == BL_MOB )
 	{
@@ -2202,6 +2228,7 @@ void map_deliddb(block_list *bl)
 		TBL_PC* sd = (TBL_PC*)bl;
 		idb_remove(pc_db,sd->id);
 		uidb_remove(charid_db,sd->status.char_id);
+		map_delcharname( sd );
 	}
 	else if( bl->type == BL_MOB )
 	{
@@ -2414,37 +2441,39 @@ map_session_data * map_nick2sd(const char *nick, bool allow_partial)
 	if( nick == nullptr )
 		return nullptr;
 
+	found_sd = nullptr;
+
+	auto range = charname_db.equal_range( map_charname_key( nick ) );
+
+	for( auto it = range.first; it != range.second; ++it ){
+		if( strcmp( it->second->status.name, nick ) == 0 ){
+			// Perfect Match
+			return it->second;
+		}
+
+		found_sd = it->second;
+	}
+
+	if( !allow_partial || !battle_config.partial_name_scan ){
+		return found_sd;
+	}
+
+	// partial name search
+	found_sd = nullptr;
 	nicklen = strlen(nick);
 	iter = mapit_getallusers();
 
-	found_sd = nullptr;
 	for( sd = (TBL_PC*)mapit_first(iter); mapit_exists(iter); sd = (TBL_PC*)mapit_next(iter) )
 	{
-		if( allow_partial && battle_config.partial_name_scan )
-		{// partial name search
-			if( strnicmp(sd->status.name, nick, nicklen) == 0 )
-			{
-				found_sd = sd;
-
-				if( strcmp(sd->status.name, nick) == 0 )
-				{// Perfect Match
-					qty = 1;
-					break;
-				}
-
-				qty++;
-			}
-		}
-		else if( strcasecmp(sd->status.name, nick) == 0 )
-		{// exact search only
+		if( strnicmp(sd->status.name, nick, nicklen) == 0 )
+		{
 			found_sd = sd;
-			qty = 1;
-			break;
+			qty++;
 		}
 	}
 	mapit_free(iter);
 
-	if( battle_config.partial_name_scan && qty != 1 )
+	if( qty != 1 )
 		found_sd = nullptr;
 
 	return found_sd;
