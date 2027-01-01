@@ -12612,9 +12612,9 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 				val4 = status_get_lv(src) / 12;
 			break;
 		case SC_BITESCAR: {
-				const struct status_data *b_status = status_get_base_status(src); // Base Status
+				const map_session_data* ssd = BL_CAST(BL_PC, src);
 
-				val2 = (status_get_max_hp(bl) * (val1 + (b_status->dex / 25))) / status_get_max_hp(bl); // MHP% damage
+				val2 = val1 + (ssd != nullptr ? ssd->status.dex : status_get_base_status(src)->dex) / 25; // MHP% damage (Base DEX without bonuses)
 				tick_time = 1000;
 				val4 = tick / tick_time;
 			}
