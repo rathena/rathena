@@ -150,6 +150,10 @@ static block_list** map_bl_list(){
 	return list.get();
 }
 
+/// Number of cores for the maps and whether they are divided by load
+static int32 map_cores = 1;
+static int32 map_cores_balance = 1;
+
 #ifndef MAP_MAX_MSG
 	#define MAP_MAX_MSG 1550
 #endif
@@ -337,6 +341,15 @@ static void map_freeblocks( s_block_free& free ){
 		map_destroyblock( free.blocks[i] );
 	}
 	free.blocks.clear();
+}
+
+/// Called when all cores are finished.
+static void map_cores_done(){
+	for( s_block_free& free : block_free ){
+		if( free.lock == 0 && !free.blocks.empty() ){
+			map_freeblocks( free );
+		}
+	}
 }
 
 /*==========================================
@@ -4274,6 +4287,14 @@ int32 map_config_read(const char *cfgName)
 			enable_spy = config_switch(w2);
 		else if (strcmpi(w1, "use_grf") == 0)
 			enable_grf = config_switch(w2);
+		else if( strcmpi( w1, "map_cores" ) == 0 ){
+			map_cores = atoi( w2 );
+			if( map_cores < 1 || map_cores > MAX_CORES ){
+				ShowError( "%s::map_cores is set to %d which is not valid, defaulting to 1...\n", cfgName, map_cores );
+				map_cores = 1;
+			}
+		}else if( strcmpi( w1, "map_cores_balance" ) == 0 )
+			map_cores_balance = config_switch( w2 );
 		else if( strcmpi( w1, "console_thread" ) == 0 )
 			console_thread_enabled = config_switch( w2 ) != 0;
 		else if (strcmpi(w1, "console_msg_log") == 0)
@@ -5117,6 +5138,13 @@ void MapServer::finalize(){
 	ShowStatus("Terminating...\n");
 	channel_config.closing = true;
 
+	// Each core has path finding memory of its own
+	cores_run( []( int32 core ){
+		do_final_path();
+	} );
+	// From now on everything is done by the main thread
+	cores_final();
+
 	//Ladies and babies first.
 	struct s_mapiterator* iter = mapit_getallusers();
 	for( map_session_data* sd = (TBL_PC*)mapit_first(iter); mapit_exists(iter); sd = (TBL_PC*)mapit_next(iter) )
@@ -5419,6 +5447,63 @@ void map_data::copyFlags(const map_data& other) {
 	flags = other.flags;
 }
 
+/// Returns the group (see cores.hpp) of a unit, used for the timers.
+static int32 map_timer_group( int32 id ){
+	block_list* bl = id_db.find( id );
+
+	return bl != nullptr ? map_group( bl->m ) : -1;
+}
+
+/// When the load of the cores was measured and shown the last time
+static t_tick last_balance = 0, last_metric = 0;
+
+/// Shows how busy the cores were and divides the maps again.
+static TIMER_FUNC(map_cores_timer){
+	static std::vector<int32> busiest( cores_count() );
+	t_tick now = gettick();
+	std::vector<int32> busy = cores_balance( DIFF_TICK( now, last_balance ), map_cores_balance > 0 );
+
+	last_balance = now;
+	for( size_t i = 0; i < busy.size(); i++ ){
+		busiest[i] = max( busiest[i], busy[i] );
+	}
+
+	if( loop_metric_interval > 0 && DIFF_TICK( now, last_metric ) >= loop_metric_interval * 1000 ){
+		struct s_cores_metric metric = cores_metric();
+		std::string text;
+
+		for( size_t i = 0; i < busiest.size(); i++ ){
+			text += ( i > 0 ? "," : "" ) + std::to_string( busiest[i] ) + "%";
+		}
+		ShowInfo( "[COREMETRIC] map-server: cores=%d busy=%s alone=%u average_wait_us=%u\n", cores_count(), text.c_str(), metric.times, static_cast<uint32>( metric.times > 0 ? metric.wait_us / metric.times : 0 ) );
+
+		last_metric = now;
+		std::fill( busiest.begin(), busiest.end(), 0 );
+	}
+
+	return 0;
+}
+
+/// Divides the maps between the cores, after everything was loaded.
+static void map_cores_start(){
+	if( map_cores <= 1 || cores_init( map_cores ) <= 1 ){
+		return;
+	}
+
+	last_balance = last_metric = gettick();
+
+	// Instances get their maps later
+	cores_set_groups( MAX_MAP_PER_SERVER );
+	cores_done_func = map_cores_done;
+	timer_group_func = map_timer_group;
+	socket_group_func = clif_socket_group;
+
+	add_timer_func_list( map_cores_timer, "map_cores_timer" );
+	add_timer_interval( gettick() + 10000, map_cores_timer, 0, 0, 10000 );
+
+	ShowStatus( "The maps are divided between " CL_WHITE "%d" CL_RESET " cores.\n", cores_count() );
+}
+
 /// Called when a terminate signal is received.
 void MapServer::handle_shutdown(){
 	ShowStatus("Shutting down...\n");
@@ -5550,6 +5635,10 @@ bool MapServer::initialize( int32 argc, char *argv[] ){
 	do_init_buyingstore();
 
 	npc_event_do_oninit();	// Init npcs (OnInit)
+
+#ifndef MAP_GENERATOR
+	map_cores_start();
+#endif
 
 	if (battle_config.pk_mode)
 		ShowNotice("Server is running on '" CL_WHITE "PK Mode" CL_RESET "'.\n");
