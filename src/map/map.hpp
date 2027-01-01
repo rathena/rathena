@@ -832,6 +832,8 @@ struct map_data {
 	int32 users;
 	int32 users_pvp;
 	int32 iwall_num; // Total of invisible walls in this map
+	bool regions_labeled; // Whether regions has been filled, see map_getcellregion
+	std::vector<uint8> regions; // Number of the region each cell belongs to, empty if the whole map is connected
 
 	struct point save;
 	std::vector<s_drop_list> drop_list;
@@ -906,6 +908,7 @@ extern struct inter_conf inter_config;
 
 int32 map_getcell(int16 m,int16 x,int16 y,cell_chk cellchk);
 int32 map_getcellp(struct map_data* m,int16 x,int16 y,cell_chk cellchk);
+uint8 map_getcellregion( int16 m, int16 x, int16 y );
 void map_setcell(int16 m, int16 x, int16 y, cell_t cell, bool flag);
 void map_setgatcell(int16 m, int16 x, int16 y, int32 gat);
 
