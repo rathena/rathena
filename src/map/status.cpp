@@ -7815,8 +7815,8 @@ static defType status_calc_def(block_list *bl, status_change *sc, int32 def)
 		def += def * sc->getSCE(SC_NEUTRALBARRIER)->val2 / 100;
 	if( sc->getSCE(SC_PRESTIGE) )
 		def += sc->getSCE(SC_PRESTIGE)->val3;
-	if( sc->getSCE(SC_BANDING) && sc->getSCE(SC_BANDING)->val2 > 1 )
-		def += 6 * sc->getSCE(SC_BANDING)->val1;
+	if( sc->hasSCE(SC_BANDING) )
+		def += sc->getSCE(SC_BANDING)->val3;
 	if( sc->getSCE(SC_ECHOSONG) )
 		def += sc->getSCE(SC_ECHOSONG)->val3;
 	if( sc->getSCE(SC_CAMOUFLAGE) )
@@ -12160,8 +12160,8 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 			val2 = 150; // WATK/MATK bonus
 			break;
 		case SC_BANDING:
-			val2 = (sd ? skill_banding_count(sd) : 1);
-			tick_time = 5000; // [GodLesZ] tick time
+			val2 = skill_banding_count(sd);
+			val3 = (15 + 3 * val1) * val2; // DEF bonus
 			break;
 		case SC_MAGNETICFIELD:
 			tick_time = 1000; // [GodLesZ] tick time
@@ -14745,14 +14745,6 @@ TIMER_FUNC(status_change_timer){
 			break;
 		sc_timer_next(10000 + tick);
 		return 0;
-
-	case SC_BANDING:
-		if( status_charge(bl, 0, 7 - sce->val1) ) {
-			sce->val2 = (sd ? skill_banding_count(sd) : 1);
-			sc_timer_next(5000 + tick);
-			return 0;
-		}
-		break;
 
 	case SC_REFLECTDAMAGE:
 		if( --(sce->val4) > 0 ) {
