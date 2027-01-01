@@ -32,7 +32,7 @@ class SkillImpl;
 extern struct eri* skill_timer_ers;
 extern DBMap* bowling_db;
 
-extern char dir_ka;
+extern CORE_LOCAL char dir_ka;
 
 #ifndef TIMERSKILL_INTERVAL
 	#define TIMERSKILL_INTERVAL	150
@@ -669,7 +669,7 @@ int32 skill_castend_pos2( block_list *src, int32 x,int32 y,uint16 skill_id,uint1
 int32 skill_area_sub(block_list *bl, va_list ap);
 int32 skill_area_sub_count(block_list* src, block_list* target, uint16 skill_id, uint16 skill_lv, t_tick tick, int32 flag);
 TIMER_FUNC(skill_timerskill);
-extern int32 skill_area_temp[8];
+extern CORE_LOCAL int32 skill_area_temp[8];
 int32 skill_castend_song(block_list* src, uint16 skill_id, uint16 skill_lv, t_tick tick);
 
 bool skill_blockpc_start(map_session_data &sd, uint16 skill_id, t_tick tick);

@@ -860,7 +860,7 @@ int32 *achievement_level(map_session_data *sd, bool flag)
 		}
 	}
 
-	static int32 info[2];
+	static CORE_LOCAL int32 info[2];
 
 	info[0] = left_score; // Left number
 	info[1] = right_score; // Right number

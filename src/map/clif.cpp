@@ -269,7 +269,7 @@ static char map_ip_str[128];
 static uint32 map_ip;
 static uint32 bind_ip = INADDR_ANY;
 static uint16 map_port = 5121;
-static bool clif_ally_only = false;
+static CORE_LOCAL bool clif_ally_only = false;
 int32 map_fd;
 
 static int32 clif_parse (int32 fd);

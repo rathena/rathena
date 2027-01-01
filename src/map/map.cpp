@@ -127,13 +127,28 @@ static DBMap* map_msg_db=nullptr;
 static int32 map_users=0;
 
 #define BLOCK_SIZE 8
-#define block_free_max 1048576
-block_list *block_free[block_free_max];
-static int32 block_free_count = 0, block_free_lock = 0;
+
+/// Units that are deleted as soon as nobody uses them anymore
+struct alignas( 64 ) s_block_free{
+	std::vector<block_list*> blocks;
+	int32 lock = 0;
+};
+static std::array<s_block_free, MAX_CORES> block_free; // one for each core
 
 #define BL_LIST_MAX 1048576
-static block_list *bl_list[BL_LIST_MAX];
-static int32 bl_list_count = 0;
+static std::array<std::unique_ptr<block_list*[]>, MAX_CORES> bl_lists; // one for each core
+static CORE_LOCAL int32 bl_list_count = 0;
+
+/// Returns the list of units for the functions that search an area.
+static block_list** map_bl_list(){
+	std::unique_ptr<block_list*[]>& list = bl_lists[core_id];
+
+	if( list == nullptr ){
+		list = std::make_unique<block_list*[]>( BL_LIST_MAX );
+	}
+
+	return list.get();
+}
 
 #ifndef MAP_MAX_MSG
 	#define MAP_MAX_MSG 1550
@@ -301,24 +316,35 @@ void map_destroyblock( block_list* bl ){
  *------------------------------------------*/
 int32 map_freeblock (block_list *bl)
 {
-	nullpo_retr(block_free_lock, bl);
-	if (block_free_lock == 0 || block_free_count >= block_free_max)
-	{
-		map_destroyblock( bl );
-		bl = nullptr;
-		if (block_free_count >= block_free_max)
-			ShowWarning("map_freeblock: too many free block! %d %d\n", block_free_count, block_free_lock);
-	} else
-		block_free[block_free_count++] = bl;
+	s_block_free& free = block_free[core_id];
 
-	return block_free_lock;
+	nullpo_retr(free.lock, bl);
+
+	// Another core could still use it until all of them are finished
+	if( free.lock == 0 && !cores_active ){
+		map_destroyblock( bl );
+	}else{
+		free.blocks.push_back( bl );
+	}
+
+	return free.lock;
 }
+
+/// Deletes all units that wait for it.
+static void map_freeblocks( s_block_free& free ){
+	// Deleting a unit can add another one
+	for( size_t i = 0; i < free.blocks.size(); i++ ){
+		map_destroyblock( free.blocks[i] );
+	}
+	free.blocks.clear();
+}
+
 /*==========================================
  * Lock blocklist, (prevent map_freeblock usage)
  *------------------------------------------*/
 int32 map_freeblock_lock (void)
 {
-	return ++block_free_lock;
+	return ++block_free[core_id].lock;
 }
 
 /*==========================================
@@ -326,20 +352,18 @@ int32 map_freeblock_lock (void)
  *------------------------------------------*/
 int32 map_freeblock_unlock (void)
 {
-	if ((--block_free_lock) == 0) {
-		int32 i;
-		for (i = 0; i < block_free_count; i++)
-		{
-			map_destroyblock( block_free[i] );
-			block_free[i] = nullptr;
+	s_block_free& free = block_free[core_id];
+
+	if( ( --free.lock ) == 0 ){
+		if( !cores_active ){
+			map_freeblocks( free );
 		}
-		block_free_count = 0;
-	} else if (block_free_lock < 0) {
+	}else if( free.lock < 0 ){
 		ShowError("map_freeblock_unlock: lock count < 0 !\n");
-		block_free_lock = 0;
+		free.lock = 0;
 	}
 
-	return block_free_lock;
+	return free.lock;
 }
 
 FreeBlockLock::FreeBlockLock(bool startLocked) {
@@ -731,6 +755,7 @@ int32 map_foreachinrangeV(int32 (*func)(block_list*,va_list),const block_list* c
 	int32 returnCount = 0;	//total sum of returned values of func() [Skotlex]
 	block_list *bl;
 	int32 blockcount = bl_list_count, i;
+	block_list** bl_list = map_bl_list();
 	int32 x0, x1, y0, y1;
 	va_list ap_copy;
 
@@ -849,6 +874,7 @@ int32 map_foreachinareaV(int32 (*func)(block_list*, va_list), int16 m, int16 x0,
 	int32 returnCount = 0;	//total sum of returned values of func()
 	block_list *bl;
 	int32 blockcount = bl_list_count, i;
+	block_list** bl_list = map_bl_list();
 	va_list ap_copy;
 
 	if (m < 0)
@@ -957,6 +983,7 @@ int32 map_forcountinrange(int32 (*func)(block_list*,va_list), const block_list* 
 	int32 returnCount = 0;	//total sum of returned values of func() [Skotlex]
 	block_list *bl;
 	int32 blockcount = bl_list_count, i;
+	block_list** bl_list = map_bl_list();
 	int32 x0, x1, y0, y1;
 	struct map_data *mapdata;
 	va_list ap;
@@ -1025,6 +1052,7 @@ int32 map_forcountinarea(int32 (*func)(block_list*,va_list), int16 m, int16 x0, 
 	int32 returnCount = 0;	//total sum of returned values of func() [Skotlex]
 	block_list *bl;
 	int32 blockcount = bl_list_count, i;
+	block_list** bl_list = map_bl_list();
 	va_list ap;
 
 	if ( m < 0 )
@@ -1089,6 +1117,7 @@ int32 map_foreachinmovearea(int32 (*func)(block_list*,va_list), const block_list
 	int32 returnCount = 0;  //total sum of returned values of func() [Skotlex]
 	block_list *bl;
 	int32 blockcount = bl_list_count, i;
+	block_list** bl_list = map_bl_list();
 	int16 x0, x1, y0, y1;
 	va_list ap;
 
@@ -1218,6 +1247,7 @@ int32 map_foreachincell(int32 (*func)(block_list*,va_list), int16 m, int16 x, in
 	int32 returnCount = 0;  //total sum of returned values of func() [Skotlex]
 	block_list *bl;
 	int32 blockcount = bl_list_count, i;
+	block_list** bl_list = map_bl_list();
 	struct map_data *mapdata = map_getmapdata(m);
 	va_list ap;
 
@@ -1297,6 +1327,7 @@ int32 map_foreachinpath(int32 (*func)(block_list*,va_list),int16 m,int16 x0,int1
 
 	//Generic map_foreach* variables.
 	int32 i, blockcount = bl_list_count;
+	block_list** bl_list = map_bl_list();
 	block_list *bl;
 	int32 bx, by;
 	//method specific variables
@@ -1461,6 +1492,7 @@ int32 map_foreachindir(int32 (*func)(block_list*, va_list), int16 m, int16 x0, i
 	int32 returnCount = 0;  //Total sum of returned values of func()
 
 	int32 i, blockcount = bl_list_count;
+	block_list** bl_list = map_bl_list();
 	block_list *bl;
 	int32 bx, by;
 	int32 mx0, mx1, my0, my1, rx, ry;
@@ -1613,6 +1645,7 @@ int32 map_foreachinmap(int32 (*func)(block_list*,va_list), int16 m, int32 type,.
 	int32 returnCount = 0;  //total sum of returned values of func() [Skotlex]
 	block_list *bl;
 	int32 blockcount = bl_list_count, i;
+	block_list** bl_list = map_bl_list();
 	struct map_data *mapdata = map_getmapdata(m);
 	va_list ap;
 

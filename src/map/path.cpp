@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include <common/cbasetypes.hpp>
+#include <common/cores.hpp>
 #include <common/db.hpp>
 #include <common/malloc.hpp>
 #include <common/nullpo.hpp>
@@ -41,7 +42,7 @@ struct path_node {
 
 /// Binary heap of path nodes
 BHEAP_STRUCT_DECL(node_heap, struct path_node*);
-static BHEAP_STRUCT_VAR(node_heap, g_open_set);	// use static heap for all path calculations
+static CORE_LOCAL BHEAP_STRUCT_VAR(node_heap, g_open_set);	// use static heap for all path calculations
 												// it get's initialized in do_init_path, freed in do_final_path.
 
 

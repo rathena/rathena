@@ -99,7 +99,7 @@ int32 wallofthorn_unit_pos;
 
 struct s_skill_nounit_layout skill_nounit_layout[MAX_SKILL_UNIT_LAYOUT2];
 
-char dir_ka = -1; // Holds temporary direction to the target for SR_KNUCKLEARROW
+CORE_LOCAL char dir_ka = -1; // Holds temporary direction to the target for SR_KNUCKLEARROW
 
 //Early declaration
 bool skill_strip_equip(block_list *src, block_list *target, uint16 skill_id, uint16 skill_lv);
@@ -1201,7 +1201,7 @@ struct s_skill_unit_layout *skill_get_unit_layout(uint16 skill_id, uint16 skill_
  * [1] holds the id of the original target
  * [2] counts how many targets have been processed. counter is added in skill_area_sub if the foreach function flag is: flag&(SD_SPLASH|SD_PREAMBLE)
  */
-int32 skill_area_temp[8];
+CORE_LOCAL int32 skill_area_temp[8];
 
 /*==========================================
  * Add effect to skill when hit successfully target
@@ -8006,8 +8006,8 @@ int32 skill_check_condition_char_sub (block_list *bl, va_list ap)
  */
 int32 skill_check_pc_partner(map_session_data *sd, uint16 skill_id, uint16 *skill_lv, int32 range, int32 cast_flag)
 {
-	static int32 c=0;
-	static int32 p_sd[MAX_PARTY];
+	static CORE_LOCAL int32 c=0;
+	static CORE_LOCAL int32 p_sd[MAX_PARTY];
 	int32 i;
 	bool is_chorus = skill_get_inf2(skill_id, INF2_ISCHORUS);
 
@@ -12495,7 +12495,7 @@ TIMER_FUNC(skill_unit_timer){
 	return 0;
 }
 
-static std::vector<int16> skill_unit_cell; // Temporary storage for tracking skill unit skill IDs as players move in/out of them
+static CORE_LOCAL std::vector<int16> skill_unit_cell; // Temporary storage for tracking skill unit skill IDs as players move in/out of them
 
 /*==========================================
  * flag :

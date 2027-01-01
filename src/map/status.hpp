@@ -2959,10 +2959,10 @@ enum e_joint_break : uint8 {
 	BREAK_FLAGS = BREAK_ANKLE | BREAK_WRIST | BREAK_KNEE | BREAK_SHOULDER | BREAK_WAIST | BREAK_NECK,
 };
 
-extern int16 current_equip_item_index;
-extern uint32 current_equip_combo_pos;
-extern int32 current_equip_card_id;
-extern int16 current_equip_opt_index;
+extern CORE_LOCAL int16 current_equip_item_index;
+extern CORE_LOCAL uint32 current_equip_combo_pos;
+extern CORE_LOCAL int32 current_equip_card_id;
+extern CORE_LOCAL int16 current_equip_opt_index;
 
 //Status change option definitions (options are what makes status changes visible to chars
 //who were not on your field of sight when it happened)

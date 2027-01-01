@@ -359,12 +359,12 @@ const char* parse_syntax_close_sub(const char* p,int32* flag);
 const char* parse_syntax(const char* p);
 static int32 parse_syntax_for_flag = 0;
 
-extern int16 current_equip_item_index; //for New CARDS Scripts. It contains Inventory Index of the EQUIP_SCRIPT caller item. [Lupus]
-extern uint32 current_equip_combo_pos;
+extern CORE_LOCAL int16 current_equip_item_index; //for New CARDS Scripts. It contains Inventory Index of the EQUIP_SCRIPT caller item. [Lupus]
+extern CORE_LOCAL uint32 current_equip_combo_pos;
 
-int32 potion_flag=0; //For use on Alchemist improved potions/Potion Pitcher. [Skotlex]
-int32 potion_hp=0, potion_per_hp=0, potion_sp=0, potion_per_sp=0;
-int32 potion_target = 0;
+CORE_LOCAL int32 potion_flag=0; //For use on Alchemist improved potions/Potion Pitcher. [Skotlex]
+CORE_LOCAL int32 potion_hp=0, potion_per_hp=0, potion_sp=0, potion_per_sp=0;
+CORE_LOCAL int32 potion_target = 0;
 uint32 *generic_ui_array = nullptr;
 uint32 generic_ui_array_size = 0;
 
