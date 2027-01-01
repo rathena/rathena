@@ -814,7 +814,9 @@ CREATE TABLE IF NOT EXISTS `mail` (
   `status` tinyint(2) NOT NULL default '0',
   `zeny` int(11) unsigned NOT NULL default '0',
   `type` smallint(5) NOT NULL default '0',
-  PRIMARY KEY  (`id`)
+  PRIMARY KEY  (`id`),
+  KEY `dest_id` (`dest_id`),
+  KEY `type_time` (`type`,`time`)
 ) ENGINE=InnoDB;
 
 -- ----------------------------
