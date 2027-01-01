@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include "core.hpp"
+#include "cores.hpp"
 #include "mmo.hpp"
 #include "showmsg.hpp"
 #include "strlib.hpp"
@@ -22,7 +23,7 @@ int32 max_index = 0;
 /// Retrieves the map name from 'string' (removing .gat extension if present).
 /// Result gets placed either into 'buf' or in a static local buffer.
 const char* mapindex_getmapname(const char* string, char* output) {
-	static char buf[MAP_NAME_LENGTH];
+	static CORE_LOCAL char buf[MAP_NAME_LENGTH];
 	char* dest = (output != nullptr) ? output : buf;
 
 	size_t len = strnlen(string, MAP_NAME_LENGTH_EXT);
@@ -43,7 +44,7 @@ const char* mapindex_getmapname(const char* string, char* output) {
 /// Retrieves the map name from 'string' (adding .gat extension if not already present).
 /// Result gets placed either into 'buf' or in a static local buffer.
 const char* mapindex_getmapname_ext(const char* string, char* output) {
-	static char buf[MAP_NAME_LENGTH_EXT];
+	static CORE_LOCAL char buf[MAP_NAME_LENGTH_EXT];
 	char* dest = (output != nullptr) ? output : buf;
 
 	size_t len;

@@ -46,6 +46,7 @@
 #include <cstring>
 
 #include "cbasetypes.hpp"
+#include "cores.hpp"
 #include "malloc.hpp" // CREATE, RECREATE, aMalloc, aFree
 #include "nullpo.hpp"
 #include "showmsg.hpp" // ShowMessage, ShowError, ShowFatalError, CL_BOLD, CL_NORMAL
@@ -121,6 +122,9 @@ struct ers_instance_t {
 static ers_cache_t *CacheList = nullptr;
 static struct ers_instance_t *InstanceList = nullptr;
 
+// Protects all caches while several cores are running
+static CoreLock ers_lock;
+
 /**
  * @param Options the options from the instance seeking a cache, we use it to give it a cache with matching configuration
  **/
@@ -188,6 +192,8 @@ static void *ers_obj_alloc_entry(ERS *self)
 		return nullptr;
 	}
 
+	ers_lock.lock();
+
 	if (instance->Cache->ReuseList != nullptr) {
 		ret = (void *)((unsigned char *)instance->Cache->ReuseList + sizeof(struct ers_list));
 		instance->Cache->ReuseList = instance->Cache->ReuseList->Next;
@@ -210,6 +216,8 @@ static void *ers_obj_alloc_entry(ERS *self)
 	instance->Count++;
 	instance->Cache->UsedObjs++;
 
+	ers_lock.unlock();
+
 	return ret;
 }
 
@@ -229,10 +237,14 @@ static void ers_obj_free_entry(ERS *self, void *entry)
 	if( instance->Cache->Options & ERS_OPT_CLEAN )
 		memset((unsigned char*)reuse + sizeof(struct ers_list), 0, instance->Cache->ObjectSize - sizeof(struct ers_list));
 
+	ers_lock.lock();
+
 	reuse->Next = instance->Cache->ReuseList;
 	instance->Cache->ReuseList = reuse;
 	instance->Count--;
 	instance->Cache->UsedObjs--;
+
+	ers_lock.unlock();
 }
 
 static size_t ers_obj_entry_size(ERS *self)

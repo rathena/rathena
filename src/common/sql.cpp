@@ -6,6 +6,7 @@
 #include <cstdlib>// strtoul
 
 #include "cbasetypes.hpp"
+#include "cores.hpp"
 #include "cli.hpp"
 #include "malloc.hpp"
 #include "showmsg.hpp"
@@ -271,6 +272,8 @@ int32 Sql_Query(Sql* self, const char* query, ...)
 /// Executes a query.
 int32 Sql_QueryV(Sql* self, const char* query, va_list args)
 {
+	cores_alone();
+
 	if( self == nullptr )
 		return SQL_ERROR;
 
@@ -303,6 +306,8 @@ int32 Sql_QueryV(Sql* self, const char* query, va_list args)
 /// Executes a query.
 int32 Sql_QueryStr(Sql* self, const char* query)
 {
+	cores_alone();
+
 	if( self == nullptr )
 		return SQL_ERROR;
 
@@ -680,6 +685,8 @@ int32 SqlStmt::Prepare(const char* query, ...){
 
 /// Prepares the statement.
 int32 SqlStmt::PrepareV(const char* query, va_list args){
+	cores_alone();
+
 	this->FreeResult();
 	StringBuf_Clear( &this->buf );
 	StringBuf_Vprintf( &this->buf, query, args );
@@ -703,6 +710,8 @@ int32 SqlStmt::PrepareV(const char* query, va_list args){
 
 /// Prepares the statement.
 int32 SqlStmt::PrepareStr(const char* query){
+	cores_alone();
+
 	this->FreeResult();
 	StringBuf_Clear( &this->buf );
 	StringBuf_AppendStr( &this->buf, query );
@@ -763,6 +772,8 @@ int32 SqlStmt::BindParam(size_t idx, enum SqlDataType buffer_type, void* buffer,
 
 /// Executes the prepared statement.
 int32 SqlStmt::Execute(){
+	cores_alone();
+
 	this->FreeResult();
 
 	if( ( this->bind_params && mysql_stmt_bind_param( this->stmt, this->params ) ) ||
