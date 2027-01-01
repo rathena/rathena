@@ -26,6 +26,7 @@
 #endif
 
 #include "cbasetypes.hpp"
+#include "cores.hpp"
 #include "malloc.hpp"
 #include "mmo.hpp"
 #include "showmsg.hpp"
@@ -408,6 +409,9 @@ int32 Core::start( int32 argc, char **argv ){
 		}
 	}
 
+#ifndef MINICORE
+	core_id = 0;
+#endif
 	malloc_init();// needed for Show* in display_title() [FlavioJS]
 	display_title();
 	usercheck();

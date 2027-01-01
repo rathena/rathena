@@ -37,6 +37,7 @@
     <ClInclude Include="packets.hpp" />
     <ClInclude Include="random.hpp" />
     <ClInclude Include="consolethread.hpp" />
+    <ClInclude Include="cores.hpp" />
     <ClInclude Include="recvthread.hpp" />
     <ClInclude Include="sendthreads.hpp" />
     <ClInclude Include="showmsg.hpp" />
@@ -66,6 +67,7 @@
     <ClCompile Include="nullpo.cpp" />
     <ClCompile Include="random.cpp" />
     <ClCompile Include="consolethread.cpp" />
+    <ClCompile Include="cores.cpp" />
     <ClCompile Include="recvthread.cpp" />
     <ClCompile Include="sendthreads.cpp" />
     <ClCompile Include="showmsg.cpp" />
