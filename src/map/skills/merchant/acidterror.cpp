@@ -17,8 +17,8 @@ void SkillAcidTerror::calculateSkillRatio(const Damage* wd, const block_list* sr
 	const map_session_data* sd = BL_CAST(BL_PC, src);
 
 	base_skillratio += -100 + 200 * skill_lv;
-	if (sd && pc_checkskill(sd, AM_LEARNINGPOTION))
-		base_skillratio += 100; // !TODO: What's this bonus increase?
+	if (sd != nullptr)
+		base_skillratio += 100 * pc_checkskill(sd, AM_LEARNINGPOTION);
 #else
 	base_skillratio += -50 + 50 * skill_lv;
 #endif

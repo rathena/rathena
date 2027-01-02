@@ -8464,6 +8464,9 @@ void pc_gainexp(map_session_data *sd, block_list *src, t_exp base_exp, t_exp job
 		if (!battle_config.pvp_exp && map_getmapflag(sd->m, MF_PVP))  // [MouseJstr]
 			return; // no exp on pvp maps
 	
+		pc_calcexp(sd, &base_exp, &job_exp, src);
+
+		// The guild takes its share after all bonuses have been added
 		if (sd->status.guild_id>0)
 			base_exp -= guild_payexp(sd,base_exp);
 	}
@@ -8472,9 +8475,6 @@ void pc_gainexp(map_session_data *sd, block_list *src, t_exp base_exp, t_exp job
 		((job_exp) ? 2 : 0) |
 		((pc_is_maxbaselv(sd)) ? 4 : 0) |
 		((pc_is_maxjoblv(sd)) ? 8 : 0);
-
-	if (!(exp_flag&2))
-		pc_calcexp(sd, &base_exp, &job_exp, src);
 
 	nextb = pc_nextbaseexp(sd);
 	nextj = pc_nextjobexp(sd);

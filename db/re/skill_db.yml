@@ -2375,7 +2375,13 @@ Body:
     Cooldown: 30000
     FixedCastTime: 500
     Requires:
-      SpCost: 8
+      SpCost:
+        - Level: 1
+          Amount: 45
+        - Level: 2
+          Amount: 57
+        - Level: 3
+          Amount: 69
     Status: Suffragium
   - Id: 68
     Name: PR_ASPERSIO
@@ -11113,25 +11119,25 @@ Body:
     Requires:
       SpCost:
         - Level: 1
-          Amount: 10
+          Amount: 13
         - Level: 2
-          Amount: 12
-        - Level: 3
-          Amount: 14
-        - Level: 4
           Amount: 16
-        - Level: 5
-          Amount: 18
-        - Level: 6
-          Amount: 20
-        - Level: 7
+        - Level: 3
+          Amount: 19
+        - Level: 4
           Amount: 22
-        - Level: 8
-          Amount: 24
-        - Level: 9
-          Amount: 26
-        - Level: 10
+        - Level: 5
+          Amount: 25
+        - Level: 6
           Amount: 28
+        - Level: 7
+          Amount: 31
+        - Level: 8
+          Amount: 34
+        - Level: 9
+          Amount: 37
+        - Level: 10
+          Amount: 40
   - Id: 407
     Name: ASC_CDP
     Description: Create Deadly Poison
@@ -22686,7 +22692,7 @@ Body:
     HitCount: 1
     SplashArea: 7
     AfterCastActDelay: 500
-    Duration1: 3000
+    Duration1: 5000
     Cooldown: 3000
     Requires:
       SpCost: 45
@@ -24484,8 +24490,7 @@ Body:
     Hit: Single
     HitCount: 1
     SplashArea: 5
-    Duration1: -1
-    Duration2:
+    Duration1:
       - Level: 1
         Time: 60000
       - Level: 2
@@ -33561,7 +33566,7 @@ Body:
     CastTime: 500
     AfterCastActDelay: 1000
     Duration1: 9000
-    Duration2: 1000
+    Duration2: 2000
     Cooldown: 12000
     FixedCastTime: 500
     Requires:
@@ -33944,6 +33949,8 @@ Body:
     DamageFlags:
       NoDamage: true
       Splash: true
+    Flags:
+      IgnoreGtb: true
     Hit: Single
     SplashArea:
       - Level: 1
@@ -33968,8 +33975,8 @@ Body:
       - Level: 5
         Time: 0
     AfterCastActDelay: 1000
-    Duration1: 15000
-    Duration2: 10000
+    Duration1: 18000
+    Duration2: 27000
     Cooldown: 100000
     FixedCastTime: 1000
     Requires:

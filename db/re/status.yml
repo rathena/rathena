@@ -6548,6 +6548,8 @@ Body:
       NoClearbuff: true
       NoDispell: true
       NoBanishingBuster: true
+    Fail:
+      Bitescar: true
   - Status: Arclousedash
     Icon: EFST_ARCLOUSEDASH
     DurationLookup: SU_ARCLOUSEDASH

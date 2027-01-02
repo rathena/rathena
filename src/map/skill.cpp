@@ -7448,11 +7448,6 @@ int32 skill_unit_onplace_timer(skill_unit *unit, block_list *bl, t_tick tick)
 			sc_start4(ss, bl, type, 100, sg->skill_lv, sg->group_id, (sg->val1 << 16) | (sg->val2), ++sg->val3 * 500, (sg->limit - DIFF_TICK(tick, sg->tick)));
 			break;
 
-		case UNT_BANDING:
-			if( battle_check_target(unit, bl, BCT_ENEMY) > 0 && !(tsc && tsc->getSCE(SC_BANDING_DEFENCE)) )
-				sc_start(ss, bl, SC_BANDING_DEFENCE, (status_get_lv(unit) / 5) + (sg->skill_lv * 5) - (status_get_agi(bl) / 10), 90, skill_get_time2(sg->skill_id, sg->skill_lv));
-			break;
-
 		case UNT_FIRE_MANTLE:
 			if( battle_check_target(unit, bl, BCT_ENEMY) > 0 )
 				skill_attack(BF_MAGIC,ss,unit,bl,sg->skill_id,sg->skill_lv,tick,0);
@@ -8818,8 +8813,13 @@ bool skill_check_condition_castbegin( map_session_data& sd, uint16 skill_id, uin
 				}
 			}
 			break;
-		case LG_RAYOFGENESIS:
 		case LG_BANDING:
+			if( sd.status.party_id == 0 ) {
+				clif_skill_fail( sd, skill_id );
+				return false;
+			}
+			[[fallthrough]];
+		case LG_RAYOFGENESIS:
 			if( sc && sc->getSCE(SC_INSPIRATION) )
 				return true; // Don't check for partner.
 			break;
@@ -10643,14 +10643,16 @@ void skill_weaponrefine( map_session_data& sd, int32 idx ){
 				return;
 			}
 
-			int32 per = ( cost->chance / 100 );
+			// Success chance in 0.1% steps
+			int32 per = cost->chance / 10;
+
 			if( sd.class_&JOBL_THIRD )
-				per += 10;
-			else
-				per += (((int32)sd.status.job_level)-50)/2; //Updated per the new kro descriptions. [Skotlex]
+				per += 100;
+			else if( sd.status.job_level > 50 )
+				per += ( static_cast<int32>( sd.status.job_level ) - 50 ) * 5; // +0.5% for each job level above 50
 
 			pc_delitem(&sd, i, 1, 0, 0, LOG_TYPE_OTHER);
-			if (per > rnd() % 100) {
+			if( rnd_chance_official<int32>( per, 1000 ) ){
 				int32 ep=0;
 				log_pick_pc(&sd, LOG_TYPE_OTHER, -1, item);
 				item->refine++;
@@ -11180,15 +11182,16 @@ int32 skill_detonator(block_list *bl, va_list ap)
 }
 
 /**
- * Calculate Royal Guard's Banding bonus
- * @param sd: Player data
- * @return Number of Royal Guard
+ * Counts the party members in range of Banding
+ * @param sd: Player data, can be nullptr
+ * @return Number of party members, including the caster (0 without a player or party)
  */
 int32 skill_banding_count(map_session_data *sd)
 {
- 	nullpo_ret(sd);
+	if( sd == nullptr )
+		return 0;
 
- 	return cap_value(party_foreachsamemap(party_sub_count, sd, skill_get_splash(LG_BANDING, 1)), 0, MAX_PARTY);
+	return cap_value(party_foreachsamemap(party_sub_count, sd, skill_get_splash(LG_BANDING, 1)), 0, MAX_PARTY);
 }
 
 /*==========================================
@@ -13003,9 +13006,11 @@ bool skill_produce_mix(map_session_data *sd, uint16 skill_id, t_itemid nameid, i
 				}
 				if (battle_config.pp_rate != 100)
 					make_per = make_per * battle_config.pp_rate / 100;
+#ifndef RENEWAL
 				// Baby classes receive a 30% penalty for these skills
 				if (sd->class_&JOBL_BABY)
 					make_per = (make_per * 70) / 100;
+#endif
 				break;
 			case SA_CREATECON: // Elemental Converter Creation
 				make_per = 100000; // should be 100% success rate
@@ -13226,9 +13231,11 @@ bool skill_produce_mix(map_session_data *sd, uint16 skill_id, t_itemid nameid, i
 		else if (pc_search_inventory(sd,ITEMID_ANVIL) > -1)          make_per+= 0; // Anvil: +0
 		if (battle_config.wp_rate != 100)
 			make_per = make_per * battle_config.wp_rate / 100;
+#ifndef RENEWAL
 		// Baby classes receive a 30% penalty when the target item is a weapon
 		if (sd->class_&JOBL_BABY)
 			make_per = (make_per * 70) / 100;
+#endif
 	}
 
 	if (make_per < 1) make_per = 1;
