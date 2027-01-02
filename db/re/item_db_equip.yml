@@ -37915,7 +37915,7 @@ Body:
     Trade:
       NoDrop: true
     Script: |
-      autobonus "{ bonus bMaxHPrate,2; }",10,5000,BF_NORMAL,"{ specialeffect2 EF_ENHANCE; }";
+      autobonus2 "{ bonus bMaxHPrate,10; }",10,10000,BF_WEAPON|BF_MAGIC,"{ specialeffect2 EF_ENHANCE; }";
   - Id: 2828
     AegisName: Upg_Clip
     Name: Upgrade Clip
