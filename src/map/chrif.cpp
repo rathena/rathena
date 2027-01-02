@@ -3,8 +3,10 @@
 
 #include "chrif.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include <common/cbasetypes.hpp>
 #include <common/ers.hpp>
@@ -1273,45 +1275,39 @@ int32 chrif_updatefamelist_ack(int32 fd) {
 
 int32 chrif_save_scdata( const map_session_data* sd ) { //parses the sc_data of the player and sends it to the char-server for saving. [Skotlex]
 #ifdef ENABLE_SC_SAVING
-	int32 count=0;
-	t_tick tick;
-	status_change_data data;
-	const status_change *sc = &sd->sc;
-	const struct TimerData *timer;
-
+	static_assert(SC_MAX <= status_change_display_type_base, "Status types must not overlap stored HUD durations.");
 	chrif_check(-1);
-	tick = gettick();
+	const t_tick tick = gettick();
+	const size_t count = sd->sc.size();
+	if (status_change_data_packet_size(count) > UINT16_MAX)
+		return -1;
 
-	WFIFOHEAD(char_fd, 14 + SC_MAX*sizeof(struct status_change_data));
+	std::vector<t_tick> display_durations;
+	display_durations.reserve(count);
+	WFIFOHEAD(char_fd, std::min<size_t>(status_change_data_packet_size(count, true), UINT16_MAX));
 	WFIFOW(char_fd,0) = 0x2b1c;
 	WFIFOL(char_fd,4) = sd->status.account_id;
 	WFIFOL(char_fd,8) = sd->status.char_id;
 
-	for( const auto& [type, sce] : *sc ){
-		if (sce.timer != INVALID_TIMER) {
-			timer = get_timer(sce.timer);
-			if (timer == nullptr || timer->func != status_change_timer)
-				continue;
-			if (DIFF_TICK(timer->tick,tick) > 0)
-				data.tick = DIFF_TICK(timer->tick,tick); //Duration that is left before ending.
-			else
-				data.tick = 0; //Negative tick does not necessarily mean that sc has expired
-		} else
-			data.tick = INFINITE_TICK; //Infinite duration
-		data.type = type;
-		data.val1 = sce.val1;
-		data.val2 = sce.val2;
-		data.val3 = sce.val3;
-		data.val4 = sce.val4;
-		memcpy(WFIFOP(char_fd,14 +count*sizeof(struct status_change_data)),
-			&data, sizeof(struct status_change_data));
-		count++;
+	status_change_data data{};
+	for (const auto& [type, sce] : sd->sc) {
+		if (!status_change_get_data(type, sce, tick, data))
+			continue;
+
+		memcpy(WFIFOP(char_fd, status_change_data_packet_size(display_durations.size())), &data, sizeof(data));
+		display_durations.push_back(sce.display_duration);
 	}
 
-	WFIFOW(char_fd,12) = count;
-	// Total packet size
-	WFIFOW( char_fd, 2 ) = static_cast<int16>( 14 + count * sizeof( struct status_change_data ) );
-	WFIFOSET(char_fd,WFIFOW(char_fd,2));
+	const size_t entries = display_durations.size();
+	size_t length = status_change_data_packet_size(entries);
+	const size_t extended_length = status_change_data_packet_size(entries, true);
+	if (entries > 0 && extended_length <= UINT16_MAX) {
+		memcpy(WFIFOP(char_fd, length), display_durations.data(), extended_length - length);
+		length = extended_length;
+	}
+	WFIFOW(char_fd,12) = static_cast<uint16>(entries);
+	WFIFOW(char_fd,2) = static_cast<uint16>(length);
+	WFIFOSET(char_fd, length);
 #endif
 	return 0;
 }
@@ -1320,8 +1316,12 @@ int32 chrif_save_scdata( const map_session_data* sd ) { //parses the sc_data of 
 int32 chrif_load_scdata(int32 fd) {
 
 #ifdef ENABLE_SC_SAVING
+	const size_t length = RFIFOW(fd,2);
+	if (length < status_change_data_packet_size(0))
+		return -1;
+
 	map_session_data *sd;
-	int32 aid, cid, i, count;
+	int32 aid, cid;
 
 	aid = RFIFOL(fd,4); //Player Account ID
 	cid = RFIFOL(fd,8); //Player Char ID
@@ -1338,12 +1338,21 @@ int32 chrif_load_scdata(int32 fd) {
 		return -1;
 	}
 
-	count = RFIFOW(fd,12); //sc_count
+	const size_t count = RFIFOW(fd,12);
+	const size_t entries_end = status_change_data_packet_size(count);
+	const bool has_durations = length == status_change_data_packet_size(count, true);
+	if (length != entries_end && !has_durations)
+		return -1;
 
-	for (i = 0; i < count; i++) {
-		struct status_change_data *data = (struct status_change_data*)RFIFOP(fd,14 + i*sizeof(struct status_change_data));
+	for (size_t i = 0; i < count; ++i) {
+		status_change_data data{};
+		memcpy(&data, RFIFOP(fd, status_change_data_packet_size(i)), sizeof(data));
+		t_tick display_duration = 0;
+		if (has_durations)
+			memcpy(&display_duration, RFIFOP(fd, entries_end + i * sizeof(display_duration)), sizeof(display_duration));
 
-		status_change_start(nullptr, sd, (sc_type)data->type, 10000, data->val1, data->val2, data->val3, data->val4, data->tick, SCSTART_NOAVOID|SCSTART_NOTICKDEF|SCSTART_LOADED|SCSTART_NORATEDEF);
+		status_change_start(nullptr, sd, static_cast<sc_type>(data.type), 10000, data.val1, data.val2, data.val3, data.val4, data.tick,
+			SCSTART_NOAVOID|SCSTART_NOTICKDEF|SCSTART_LOADED|SCSTART_NORATEDEF, 0, display_duration);
 	}
 
 	pc_scdata_received(sd);

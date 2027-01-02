@@ -6468,7 +6468,25 @@ void clif_cooking_list( map_session_data& sd, int32 trigger, uint16 skill_id, in
 /// @param val1
 /// @param val2
 /// @param val3
-void clif_status_change_sub(const block_list* bl, int32 id, int32 type, int32 flag, t_tick tick, int32 val1, int32 val2, int32 val3, enum send_target target_type)
+struct s_status_packet_time {
+	uint32 total;
+	uint32 remaining;
+};
+
+static s_status_packet_time clif_status_packet_time(int32 type, t_tick duration, t_tick remaining) {
+	// These stance animations need the short display interval even while the stance is active.
+	if (type == EFST_LUNARSTANCE || type == EFST_UNIVERSESTANCE || type == EFST_SUNSTANCE || type == EFST_STARSTANCE)
+		return { 200, 200 };
+
+	if (remaining <= 0)
+		return { 9999, 9999 }; // Time fields used by kRO for untimed status effects.
+
+	duration = std::max(duration, remaining);
+
+	return { client_tick(std::min<t_tick>(duration, UINT32_MAX)), client_tick(std::min<t_tick>(remaining, UINT32_MAX)) };
+}
+
+void clif_status_change_sub(const block_list* bl, int32 id, int32 type, int32 flag, t_tick tick, int32 val1, int32 val2, int32 val3, enum send_target target_type, t_tick duration = 0)
 {
 	unsigned char buf[32];
 
@@ -6479,10 +6497,6 @@ void clif_status_change_sub(const block_list* bl, int32 id, int32 type, int32 fl
 		return;
 
 	nullpo_retv(bl);
-
-	// Statuses with an infinite duration, but still needs a duration sent to display properly.
-	if (type == EFST_LUNARSTANCE || type == EFST_UNIVERSESTANCE || type == EFST_SUNSTANCE || type == EFST_STARSTANCE)
-		tick = 200;
 
 #if PACKETVER >= 20120618
 	if (flag && battle_config.display_status_timers)
@@ -6499,21 +6513,16 @@ void clif_status_change_sub(const block_list* bl, int32 id, int32 type, int32 fl
 	WBUFB(buf,8) = flag;
 #if PACKETVER >= 20120618
 	if (flag && battle_config.display_status_timers) {
-		if (tick <= 0)
-			tick = 9999; // this is indeed what official servers do
-
-		WBUFL(buf,9) = client_tick(tick);/* at this stage remain and total are the same value I believe */
-		WBUFL(buf,13) = client_tick(tick);
+		const s_status_packet_time time = clif_status_packet_time(type, duration, tick);
+		WBUFL(buf,9) = time.total;
+		WBUFL(buf,13) = time.remaining;
 		WBUFL(buf,17) = val1;
 		WBUFL(buf,21) = val2;
 		WBUFL(buf,25) = val3;
 	}
 #elif PACKETVER >= 20090121
 	if (flag && battle_config.display_status_timers) {
-		if (tick <= 0)
-			tick = 9999; // this is indeed what official servers do
-
-		WBUFL(buf,9) = client_tick(tick);
+		WBUFL(buf,9) = clif_status_packet_time(type, tick, tick).remaining;
 		WBUFL(buf,13) = val1;
 		WBUFL(buf,17) = val2;
 		WBUFL(buf,21) = val3;
@@ -6530,8 +6539,9 @@ void clif_status_change_sub(const block_list* bl, int32 id, int32 type, int32 fl
  * @param val1
  * @param val2
  * @param val3
+ * @param duration Original HUD duration
  */
-void clif_status_change( const block_list* bl, int32 type, int32 flag, t_tick tick, int32 val1, int32 val2, int32 val3 ) {
+void clif_status_change( const block_list* bl, int32 type, int32 flag, t_tick tick, int32 val1, int32 val2, int32 val3, t_tick duration ) {
 
 
 	if (type == EFST_BLANK)  //It shows nothing on the client...
@@ -6557,28 +6567,28 @@ void clif_status_change( const block_list* bl, int32 type, int32 flag, t_tick ti
 	if (!(status_efst_get_bl_type(static_cast<efst_type>(type)) & bl->type))
 		return;
 
-	clif_status_change_sub(bl, bl->id, type, flag, tick, val1, val2, val3, ((sd ? (pc_isinvisible(sd) ? SELF : AREA) : AREA_WOS)));
+	clif_status_change_sub(bl, bl->id, type, flag, tick, val1, val2, val3, (sd ? (pc_isinvisible(sd) ? SELF : AREA) : AREA_WOS), duration);
 }
 
 /// Notifies the client when a player enters the screen with an active EFST.
 /// 08ff <id>.L <index>.W <remain msec>.L { <val>.L }*3  (ZC_EFST_SET_ENTER) (PACKETVER >= 20111108)
 /// 0984 <id>.L <index>.W <total msec>.L <remain msec>.L { <val>.L }*3 (ZC_EFST_SET_ENTER2) (PACKETVER >= 20120618)
-void clif_efst_status_change( const block_list& bl, const block_list& tbl, enum send_target target, efst_type type, t_tick tick, int32 val1, int32 val2, int32 val3 ){
+static void clif_efst_status_change( const block_list& bl, const block_list& tbl, enum send_target target, efst_type type, t_tick duration, t_tick remaining, int32 val1, int32 val2, int32 val3 ){
 #if PACKETVER >= 20111108
 	if (type == EFST_BLANK)
 		return;
 
-	if (tick <= 0)
-		tick = 9999;
-
+	const s_status_packet_time time = clif_status_packet_time(type, duration, remaining);
 	PACKET_ZC_EFST_SET_ENTER p{};
 
 	p.packetType = HEADER_ZC_EFST_SET_ENTER;
 	p.targetID = tbl.id;
 	p.type = type;
-	p.duration = client_tick( tick );
 #if PACKETVER >= 20120618
-	p.duration2 = p.duration;
+	p.duration = time.total;
+	p.duration2 = time.remaining;
+#else
+	p.duration = time.remaining;
 #endif
 	p.val1 = val1;
 	p.val2 = val2;
@@ -6595,7 +6605,6 @@ void clif_efst_status_change( const block_list& bl, const block_list& tbl, enum 
  * @param target: Client send type
  */
 void clif_efst_status_change_sub( const block_list* tbl, const block_list* bl, enum send_target target ) {
-	unsigned char i;
 	struct sc_display_entry **sc_display;
 	unsigned char sc_display_count;
 	bool spheres_sent;
@@ -6623,37 +6632,26 @@ void clif_efst_status_change_sub( const block_list* tbl, const block_list* bl, e
 			return;
 	}
 
-	for (i = 0; i < sc_display_count; i++) {
-		enum sc_type type = sc_display[i]->type;
-		const status_change *sc = status_get_sc(bl);
-		const struct TimerData *td = (sc && sc->getSCE(type) ? get_timer(sc->getSCE(type)->timer) : nullptr);
-		t_tick tick = 0;
-
-		if (td)
-			tick = DIFF_TICK(td->tick, gettick());
-
-		// Status changes that need special handling
-		switch( type ){
-			case SC_SPHERE_1:
-			case SC_SPHERE_2:
-			case SC_SPHERE_3:
-			case SC_SPHERE_4:
-			case SC_SPHERE_5:
-				if( spheres_sent ){
-					target = AREA_WOS;
-				}
-				break;
-			case SC_HELLS_PLANT:
-				if( sc && sc->getSCE(type) ){
-					tick = sc->getSCE(type)->val4;
-				}
-				break;
+	const status_change* sc = status_get_sc(bl);
+	const t_tick now = gettick();
+	for (unsigned char i = 0; i < sc_display_count; i++) {
+		const sc_display_entry& display = *sc_display[i];
+		enum send_target status_target = target;
+		if (spheres_sent && tbl == bl && display.type >= SC_SPHERE_1 && display.type <= SC_SPHERE_5) {
+			if (target == SELF)
+				continue;
+			if (target == AREA)
+				status_target = AREA_WOS;
 		}
 
+		const status_change_entry* sce = sc != nullptr ? sc->getSCE(display.type) : nullptr;
+		const t_tick remaining = sce != nullptr ? status_display_remaining(display.type, *sce, now) : 0;
+
 #if PACKETVER > 20120418
-		clif_efst_status_change( *tbl, *bl, target, status_db.getIcon( type ), tick, sc_display[i]->val1, sc_display[i]->val2, sc_display[i]->val3 );
+		const t_tick duration = sce != nullptr ? sce->display_duration : 0;
+		clif_efst_status_change( *tbl, *bl, status_target, status_db.getIcon(display.type), duration, remaining, display.val1, display.val2, display.val3 );
 #else
-		clif_status_change_sub(tbl, bl->id, status_db.getIcon(type), 1, tick, sc_display[i]->val1, sc_display[i]->val2, sc_display[i]->val3, target);
+		clif_status_change_sub(tbl, bl->id, status_db.getIcon(display.type), 1, remaining, display.val1, display.val2, display.val3, status_target);
 #endif
 	}
 }
