@@ -81929,7 +81929,7 @@ Body:
       }
       if (.@r>=9) {
          bonus2 bSkillAtk,"AB_ADORAMUS",15;
-         autobonus "{ bonus2 bMagicAddSize,Size_All,15; }",1,5000,BF_MAGIC;
+         autobonus "{ bonus2 bMagicAddSize,Size_All,15; }",1,10000,BF_MAGIC;
       }
       if (.@r>=11) {
          bonus bDelayrate,-20;
@@ -117524,7 +117524,7 @@ Body:
          bonus bCritAtkRate,25;
          bonus bAspdRate,10;
          if (.@r>=9) {
-            autobonus "{ bonus2 bAddSize,Size_All,20; }",1,5000,BF_WEAPON;
+            autobonus "{ bonus2 bAddSize,Size_All,20; }",1,10000,BF_WEAPON;
             if (.@r>=11) {
                bonus bDelayrate,-20;
                bonus bCritical,7;
@@ -142773,7 +142773,7 @@ Body:
       }
       if (.@r>=9) {
          bonus bLongAtkRate,10;
-         autobonus "{ bonus2 bAddSize,Size_All,15; }",1,5000,BF_WEAPON;
+         autobonus "{ bonus2 bAddSize,Size_All,15; }",1,10000,BF_WEAPON;
       }
       if (.@r>=11) {
          bonus bDelayrate,-20;
