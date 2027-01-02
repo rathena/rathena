@@ -1,0 +1,44 @@
+# This file is a part of rAthena.
+#   Copyright(C) 2026 rAthena Development Team
+#   https://rathena.org - https://github.com/rathena
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <http://www.gnu.org/licenses/>.
+#
+###########################################################################
+# Kafra Membership Shop Database
+###########################################################################
+#
+# Kafra Membership Shop Settings
+#
+###########################################################################
+# - Id                  Shop tab ID. Same as the Trade_tag key in the client (kftrade.lub).
+#   Name                Shop tab name. (Default: "")
+#   Expire              Time the shop closes (KST, YYYY-MM-DD HH:MM). (Default: never)
+#   Items:              List of items.
+#     - Index           Index in the client Trade_tag list.
+#       Item            Item bought.
+#       Amount          Amount for one purchase. (Default: 1)
+#       CostItem        Item paid.
+#       CostAmount      Amount paid for one purchase.
+###########################################################################
+
+Header:
+  Type: KAFRA_MEMBERSHIP_SHOP_DB
+  Version: 1
+
+Footer:
+  Imports:
+  - Path: db/re/kafra_membership_shop_db.yml
+    Mode: Renewal
+  - Path: db/import/kafra_membership_shop_db.yml

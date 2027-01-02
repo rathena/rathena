@@ -1,0 +1,60 @@
+# This file is a part of rAthena.
+#   Copyright(C) 2026 rAthena Development Team
+#   https://rathena.org - https://github.com/rathena
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <http://www.gnu.org/licenses/>.
+#
+###########################################################################
+# Kafra Membership Database
+###########################################################################
+#
+# Kafra Membership Settings
+#
+###########################################################################
+# - Id                  Membership ID.
+#   Name                Membership name.
+#   UnlockLevel         Minimum base level. (Default: 1)
+#   WeeklyKexpLimit     Maximum Kafra membership experience per week. 0 means no limit. (Default: 0)
+#   Begin               Start time (KST, YYYY-MM-DD HH:MM).
+#   RewardPeriod        Time missions end and only rewards can be received (KST).
+#   Expire              End time (KST).
+#   DailyResetHour      Daily mission reset hour (KST). (Default: 10)
+#   WeeklyResetDay      Weekly mission reset weekday, 0 = Sunday. (Default: 3)
+#   Daily/Weekly/Season:
+#     Count             Number of missions given.
+#     AutoAccept        Missions start without accepting. (Default: false)
+#     Missions          List of mission IDs.
+#   RerollCost          Zeny cost by reroll count.
+#   Levels              Cumulative Kafra membership experience for each level.
+#   PremiumItem         Item needed to unlock the premium track. (Default: none)
+#   PremiumAmount       Amount of the premium item. (Default: 1)
+#   SpecialItem         Item needed to unlock the special track. (Default: none)
+#   SpecialAmount       Amount of the special item. (Default: 1)
+#   BasicRewards/PremiumRewards/SpecialRewards:
+#     - Level           Level of the reward.
+#       Item            Item given.
+#       Amount          Amount given. (Default: 1)
+# Note: Kafra Membership needs the Aldebaran Winter Hunting Tournament event
+#       to be implemented. The event NPCs are not included in rAthena.
+###########################################################################
+
+Header:
+  Type: KAFRA_MEMBERSHIP_DB
+  Version: 1
+
+Footer:
+  Imports:
+  - Path: db/re/kafra_membership_db.yml
+    Mode: Renewal
+  - Path: db/import/kafra_membership_db.yml

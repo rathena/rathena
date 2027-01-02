@@ -1,0 +1,47 @@
+# This file is a part of rAthena.
+#   Copyright(C) 2026 rAthena Development Team
+#   https://rathena.org - https://github.com/rathena
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <http://www.gnu.org/licenses/>.
+#
+###########################################################################
+# Kafra Membership Mission Database
+###########################################################################
+#
+# Kafra Membership Mission Settings
+#
+###########################################################################
+# - Id                  Mission ID.
+#   Name                Mission name.
+#   Kexp                Kafra membership experience given when the reward is received.
+#   CompleteCount       Number of completed conditions needed. 0 means all conditions. (Default: 0)
+#   ProgressSum         Mission progress is the sum of all condition progress. (Default: false)
+#   Conditions:         List of conditions.
+#     - Id              Condition ID.
+#       Goal            Count needed to complete the condition.
+#       Party           Party members in range also progress hunting conditions. (Default: false)
+#       AnyDetail       true: any detail matches, false: all details must match. (Default: true)
+#       Details:        List of details.
+#         - Type        Detail type.
+#           Value       Value to compare. 0 on an ID type means any ID. (Default: 0)
+#           String      Text to compare for Meet_NPC (map,npc name) or Hunt_Map (map). (Default: "")
+#           Operator    Equal, Over, Under, OverEqual or UnderEqual. (Default: Equal)
+# Note: Missions using Meet_NPC (100012) need the NPCs of the Aldebaran
+#       Winter Hunting Tournament (#winht01), which are not included in rAthena.
+#       The tournament event has to be implemented for these missions to progress.
+###########################################################################
+
+Header:
+  Type: KAFRA_MEMBERSHIP_MISSION_DB
+  Version: 1

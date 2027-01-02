@@ -1,0 +1,208 @@
+# This file is a part of rAthena.
+#   Copyright(C) 2026 rAthena Development Team
+#   https://rathena.org - https://github.com/rathena
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <http://www.gnu.org/licenses/>.
+#
+###########################################################################
+# Kafra Membership Shop Database
+###########################################################################
+#
+# Kafra Membership Shop Settings
+#
+###########################################################################
+# - Id                  Shop tab ID. Same as the Trade_tag key in the client (kftrade.lub).
+#   Name                Shop tab name. (Default: "")
+#   Expire              Time the shop closes (KST, YYYY-MM-DD HH:MM). (Default: never)
+#   Items:              List of items.
+#     - Index           Index in the client Trade_tag list.
+#       Item            Item bought.
+#       Amount          Amount for one purchase. (Default: 1)
+#       CostItem        Item paid.
+#       CostAmount      Amount paid for one purchase.
+###########################################################################
+
+Header:
+  Type: KAFRA_MEMBERSHIP_SHOP_DB
+  Version: 1
+
+Body:
+  - Id: 30001
+    Name: "Hunting Tournament"
+    Expire: "2027-02-17 10:00"
+    Items:
+      - Index: 1
+        Item: Comp_Battle_Manual
+        CostItem: KM_E1_Goods
+        CostAmount: 55
+      - Index: 2
+        Item: Comp_Bubble_Gum
+        CostItem: KM_E1_Goods
+        CostAmount: 55
+      - Index: 3
+        Item: E_Card_Pack
+        CostItem: KM_E1_Goods
+        CostAmount: 5
+      - Index: 4
+        Item: Seed_Of_Yggdrasil
+        CostItem: KM_E1_Goods
+        CostAmount: 1
+      - Index: 5
+        Item: Yggdrasilberry
+        CostItem: KM_E1_Goods
+        CostAmount: 2
+      - Index: 6
+        Item: Royal_H_Mail_A
+        CostItem: KM_E1_Goods
+        CostAmount: 25
+      - Index: 7
+        Item: Royal_H_Mail_B
+        CostItem: KM_E1_Goods
+        CostAmount: 25
+      - Index: 8
+        Item: Royal_H_Manteau_A
+        CostItem: KM_E1_Goods
+        CostAmount: 25
+      - Index: 9
+        Item: Royal_H_Manteau_B
+        CostItem: KM_E1_Goods
+        CostAmount: 25
+      - Index: 10
+        Item: Royal_H_Boots_A
+        CostItem: KM_E1_Goods
+        CostAmount: 25
+      - Index: 11
+        Item: Royal_H_Boots_B
+        CostItem: KM_E1_Goods
+        CostAmount: 25
+#      - Index: 12
+#        Item: S_Vellgunde_Card
+#        CostItem: KM_E1_Goods
+#        CostAmount: 90
+#      - Index: 13
+#        Item: S_Voglinde_Card
+#        CostItem: KM_E1_Goods
+#        CostAmount: 90
+      - Index: 14
+        Item: aegis_300722
+        CostItem: KM_E1_Goods
+        CostAmount: 90
+      - Index: 15
+        Item: aegis_300721
+        CostItem: KM_E1_Goods
+        CostAmount: 90
+      - Index: 16
+        Item: aegis_300720
+        CostItem: KM_E1_Goods
+        CostAmount: 90
+      - Index: 17
+        Item: aegis_300719
+        CostItem: KM_E1_Goods
+        CostAmount: 90
+      - Index: 18
+        Item: aegis_300608
+        CostItem: KM_E1_Goods
+        CostAmount: 85
+      - Index: 19
+        Item: aegis_300607
+        CostItem: KM_E1_Goods
+        CostAmount: 85
+      - Index: 20
+        Item: aegis_300606
+        CostItem: KM_E1_Goods
+        CostAmount: 85
+      - Index: 21
+        Item: S_Leizi_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 85
+      - Index: 22
+        Item: S_Tes_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 80
+      - Index: 23
+        Item: S_Gony_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 80
+      - Index: 24
+        Item: S_Est_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 80
+      - Index: 25
+        Item: S_Lookie_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 80
+      - Index: 26
+        Item: S_Elena_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 80
+      - Index: 27
+        Item: S_Crux_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 75
+      - Index: 28
+        Item: S_Friedrich_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 75
+      - Index: 29
+        Item: S_Catherine_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 75
+      - Index: 30
+        Item: S_Helmut_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 70
+      - Index: 31
+        Item: S_Meyer_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 70
+      - Index: 32
+        Item: S_Issac_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 65
+      - Index: 33
+        Item: S_Kathryn_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 65
+      - Index: 34
+        Item: S_Poe_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 60
+      - Index: 35
+        Item: S_Wolf_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 60
+      - Index: 36
+        Item: S_Skia_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 60
+      - Index: 37
+        Item: S_Kronecker_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 60
+      - Index: 38
+        Item: S_Spica_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 60
+      - Index: 39
+        Item: S_Jurgen_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 60
+      - Index: 40
+        Item: S_Agnes_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 60
+      - Index: 41
+        Item: S_Nihil_Card
+        CostItem: KM_E1_Goods
+        CostAmount: 60
