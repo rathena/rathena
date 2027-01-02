@@ -10351,7 +10351,7 @@ int32 skill_vfcastfix(block_list *bl, double time, uint16 skill_id, uint16 skill
 		if (sc->getSCE(SC_FREEZING))
 			fixcast_r -= 50;
 		if (sc->getSCE(SC_SWINGDANCE))
-			fixcast_r = max(fixcast_r, skill_lv * 6);
+			fixcast_r = max(fixcast_r, sc->getSCE(SC_SWINGDANCE)->val1 * 6);
 		// Additive Fixed CastTime values
 		if (sc->getSCE(SC_MANDRAGORA))
 			fixed += sc->getSCE(SC_MANDRAGORA)->val1 * 500;
