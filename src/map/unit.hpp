@@ -48,6 +48,7 @@ struct unit_data {
 	bool immune_attack; ///< Whether the unit is immune to attacks
 	uint8 dir;
 	unsigned char target_count;
+	unsigned char target_count_player; ///< How many of target_count are players
 	struct s_udState {
 		unsigned change_walk_target : 1 ;
 		unsigned skillcastcancel : 1 ;
@@ -177,7 +178,7 @@ void unit_stop_stepaction(block_list *bl);
 // Cancel unit cast
 int32 unit_skillcastcancel(block_list *bl, char type);
 
-int32 unit_counttargeted( const block_list* bl );
+int32 unit_counttargeted( const block_list* bl, bool count_players = true );
 int32 unit_set_target( unit_data* ud, int32 target_id );
 
 // unit_data

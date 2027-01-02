@@ -305,6 +305,7 @@ struct Battle_Config
 	int32 auto_counter_type;
 	int32 min_hitrate;	//[Skotlex]
 	int32 max_hitrate;	//[Skotlex]
+	int32 max_hitrate_monster;
 	int32 agi_penalty_target;
 	int32 agi_penalty_type;
 	int32 agi_penalty_count;
