@@ -12,8 +12,14 @@ SkillMeteorAssault::SkillMeteorAssault() : SkillImplRecursiveDamageSplash(ASC_ME
 }
 
 void SkillMeteorAssault::calculateSkillRatio(const Damage *wd, const block_list *src, const block_list *target, uint16 skill_lv, int32 &skillratio, int32 mflag) const {
+	if (src->type == BL_MOB) { // Monsters have their own formula
+		skillratio += -100 + 88 * skill_lv;
+		return;
+	}
 #ifdef RENEWAL
-	skillratio += 100 + 120 * skill_lv;
+	const status_data* sstatus = status_get_status_data(*src);
+
+	skillratio += -100 + 200 + 120 * skill_lv + 5 * sstatus->str;
 	RE_LVL_DMOD(100);
 #else
 	skillratio += -60 + 40 * skill_lv;
