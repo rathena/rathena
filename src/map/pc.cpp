@@ -13347,6 +13347,15 @@ uint16 pc_level_penalty_mod( map_session_data* sd, e_penalty_type type, std::sha
 		return 100;
 	}
 
+	// MVP monsters use the MVP penalties for their normal EXP and drops as well
+	if( mob->get_bosstype() == BOSSTYPE_MVP ){
+		if( type == PENALTY_EXP ){
+			type = PENALTY_MVP_EXP;
+		}else if( type == PENALTY_DROP ){
+			type = PENALTY_MVP_DROP;
+		}
+	}
+
 	int32 level_difference = monster_level - sd->status.base_level;
 
 	std::shared_ptr<s_penalty> penalty = penalty_db.find( type );
