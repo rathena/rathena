@@ -7566,8 +7566,10 @@ static int16 status_calc_hit(block_list *bl, status_change *sc, int32 hit)
 		hit += hit * sc->getSCE(SC_INCHITRATE)->val1/100;
 	if (sc->getSCE(SC_POWERUP))
 		hit += hit * sc->getSCE(SC_POWERUP)->val2 / 100;
-	if(sc->getSCE(SC_BLIND))
-		hit -= hit * 25/100;
+#ifdef RENEWAL
+	if (bl->type == BL_PC && sc->hasSCE(SC_BLIND))
+		hit -= hit * 25 / 100;
+#endif
 	if(sc->getSCE(SC_HEAT_BARREL))
 		hit -= sc->getSCE(SC_HEAT_BARREL)->val4;
 	if(sc->getSCE(SC__GROOMY))

@@ -3222,6 +3222,45 @@ static std::bitset<NK_MAX> battle_skill_get_damage_properties(uint16 skill_id, i
 		return skill_db.find(skill_id)->nk;
 }
 
+/**
+ * Check if a target can't dodge because of its status
+ * @param src: Attacker
+ * @param tsc: Status changes of the target
+ * @return true if the target can't dodge
+ */
+static bool is_target_helpless(const block_list& src, const status_change* tsc)
+{
+	if (tsc == nullptr)
+		return false;
+
+	switch (tsc->opt1) {
+		case OPT1_NONE:
+		case OPT1_STONEWAIT:
+		case OPT1_BURNING:
+			return false;
+		case OPT1_STONE:
+#ifdef RENEWAL
+			return false;
+#else
+			// Only players always hit petrified targets
+			return src.type == BL_PC;
+#endif
+		default:
+			return true;
+	}
+}
+
+/**
+ * Count the attackers that lower the FLEE and DEF of a target
+ * @param target: Target
+ * @return Number of attackers
+ */
+static int32 battle_count_attackers(const block_list& target)
+{
+	// Players only count against monsters, which have no such penalty by default
+	return unit_counttargeted(&target, target.type == BL_MOB);
+}
+
 /*=============================
  * Checks if attack is hitting
  *-----------------------------
@@ -3252,7 +3291,11 @@ static bool is_attack_hitting(struct Damage* wd, block_list *src, block_list *ta
 		return true;
 	else if (skill_id == CR_SHIELDBOOMERANG && sc && sc->getSCE(SC_SPIRIT) && sc->getSCE(SC_SPIRIT)->val2 == SL_CRUSADER )
 		return true;
-	else if (tsc && tsc->opt1 && tsc->opt1 != OPT1_STONEWAIT && tsc->opt1 != OPT1_BURNING)
+#ifdef RENEWAL
+	else if (sd != nullptr && is_target_helpless(*src, tsc)) // Others are still limited by max_hitrate_monster
+#else
+	else if (is_target_helpless(*src, tsc))
+#endif
 		return true;
 	else if (nk[NK_IGNOREFLEE])
 		return true;
@@ -3268,7 +3311,7 @@ static bool is_attack_hitting(struct Damage* wd, block_list *src, block_list *ta
 #endif
 
 	if(battle_config.agi_penalty_type && battle_config.agi_penalty_target&target->type) {
-		unsigned char attacker_count = unit_counttargeted(target); //256 max targets should be a sane max
+		unsigned char attacker_count = battle_count_attackers(*target); //256 max targets should be a sane max
 
 		if(attacker_count >= battle_config.agi_penalty_count) {
 			if (battle_config.agi_penalty_type == 1)
@@ -3282,6 +3325,10 @@ static bool is_attack_hitting(struct Damage* wd, block_list *src, block_list *ta
 
 	hitrate += sstatus->hit - flee;
 
+	// Blind lowers the final hit chance
+	if (sc != nullptr && sc->hasSCE(SC_BLIND))
+		hitrate -= hitrate * 25 / 100;
+
 	//Fogwall's hit penalty is only for normal ranged attacks.
 	if ((wd->flag&(BF_LONG|BF_MAGIC)) == BF_LONG && !skill_id && tsc && tsc->getSCE(SC_FOGWALL))
 		hitrate -= 50;
@@ -3293,6 +3340,16 @@ static bool is_attack_hitting(struct Damage* wd, block_list *src, block_list *ta
 	if (sd) //in Renewal hit bonus from Vultures Eye is not anymore shown in status window
 		hitrate += pc_checkskill(sd,AC_VULTURE);
 #endif
+
+	// Everyone except players has a lower limit, which applies before the hit bonus of skills
+	if (sd == nullptr) {
+#ifdef RENEWAL
+		if (is_target_helpless(*src, tsc))
+			hitrate = 100;
+#endif
+
+		hitrate = cap_value(hitrate, battle_config.min_hitrate, battle_config.max_hitrate_monster);
+	}
 
 	if(skill_id) {
 		std::shared_ptr<s_skill_db> skill = skill_db.find(skill_id);
@@ -4789,7 +4846,7 @@ static void battle_calc_defense_reduction( Damage* wd, block_list* src, block_li
 		unsigned char target_count; //256 max targets should be a sane max
 
 		//Official servers limit the count to 22 targets
-		target_count = min(unit_counttargeted(target), (100 / battle_config.vit_penalty_num) + (battle_config.vit_penalty_count - 1));
+		target_count = min(battle_count_attackers(*target), (100 / battle_config.vit_penalty_num) + (battle_config.vit_penalty_count - 1));
 		if(target_count >= battle_config.vit_penalty_count) {
 			if(battle_config.vit_penalty_type == 1) {
 				if( !tsc || !tsc->getSCE(SC_STEELBODY) )
@@ -6602,7 +6659,7 @@ struct Damage battle_calc_misc_attack(block_list *src,block_list *target,uint16 
 		status_change *sc = status_get_sc(target);
 
 		i = 0; //Temp for "hit or no hit"
-		if(sc && sc->opt1 && sc->opt1 != OPT1_STONEWAIT && sc->opt1 != OPT1_BURNING)
+		if (is_target_helpless(*src, sc))
 			i = 1;
 		else {
 			int16
@@ -6614,7 +6671,7 @@ struct Damage battle_calc_misc_attack(block_list *src,block_list *target,uint16 
 #endif
 
 			if(battle_config.agi_penalty_type && battle_config.agi_penalty_target&target->type) {
-				unsigned char attacker_count = unit_counttargeted(target); //256 max targets should be a sane max
+				unsigned char attacker_count = battle_count_attackers(*target); //256 max targets should be a sane max
 
 				if(attacker_count >= battle_config.agi_penalty_count) {
 					if (battle_config.agi_penalty_type == 1)
@@ -6627,11 +6684,16 @@ struct Damage battle_calc_misc_attack(block_list *src,block_list *target,uint16 
 			}
 
 			hitrate += sstatus->hit - flee;
+
+			// Blind lowers the final hit chance
+			if (ssc != nullptr && ssc->hasSCE(SC_BLIND))
+				hitrate -= hitrate * 25 / 100;
+
 #ifdef RENEWAL
 			if( sd ) //in Renewal hit bonus from Vultures Eye is not shown anymore in status window
 				hitrate += pc_checkskill(sd,AC_VULTURE);
 #endif
-			hitrate = cap_value(hitrate, battle_config.min_hitrate, battle_config.max_hitrate);
+			hitrate = cap_value(hitrate, battle_config.min_hitrate, sd != nullptr ? battle_config.max_hitrate : battle_config.max_hitrate_monster);
 
 			if(rnd()%100 < hitrate)
 				i = 1;
@@ -8423,6 +8485,7 @@ static const struct _battle_data {
 	{ "auto_counter_type",                  &battle_config.auto_counter_type,               BL_ALL, BL_NUL, BL_ALL,         },
 	{ "min_hitrate",                        &battle_config.min_hitrate,                     5,      0,      100,            },
 	{ "max_hitrate",                        &battle_config.max_hitrate,                     100,    0,      100,            },
+	{ "max_hitrate_monster",                &battle_config.max_hitrate_monster,             95,     0,      100,            },
 	{ "agi_penalty_target",                 &battle_config.agi_penalty_target,              BL_PC,  BL_NUL, BL_ALL,         },
 	{ "agi_penalty_type",                   &battle_config.agi_penalty_type,                1,      0,      2,              },
 	{ "agi_penalty_count",                  &battle_config.agi_penalty_count,               3,      2,      INT_MAX,        },

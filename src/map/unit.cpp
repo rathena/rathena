@@ -2786,12 +2786,21 @@ int32 unit_set_target( unit_data* ud, int32 target_id )
 	if( ud->target != target_id ) {
 		struct unit_data * ux;
 		block_list* target;
+		bool is_player = ud->bl != nullptr && ud->bl->type == BL_PC;
 	
-		if (ud->target && (target = map_id2bl(ud->target)) && (ux = unit_bl2ud(target)) && ux->target_count > 0)
+		if (ud->target && (target = map_id2bl(ud->target)) && (ux = unit_bl2ud(target)) && ux->target_count > 0) {
 			ux->target_count--;
 
-		if (target_id && (target = map_id2bl(target_id)) && (ux = unit_bl2ud(target)) && ux->target_count < 255)
+			if (is_player && ux->target_count_player > 0)
+				ux->target_count_player--;
+		}
+
+		if (target_id && (target = map_id2bl(target_id)) && (ux = unit_bl2ud(target)) && ux->target_count < 255) {
 			ux->target_count++;
+
+			if (is_player)
+				ux->target_count_player++;
+		}
 	}
 
 	ud->target = target_id;
@@ -3511,15 +3520,19 @@ void unit_skillunit_maxcount( const unit_data& ud, uint16 skill_id, int& maxcoun
 /**
  * Gets the number of units attacking another unit
  * @param bl: Object to check amount of targets
+ * @param count_players: Whether attacking players are counted as well
  * @return number of targets or 0
  */
-int32 unit_counttargeted( const block_list* bl ) {
+int32 unit_counttargeted( const block_list* bl, bool count_players ) {
 	const unit_data* ud = unit_bl2ud(bl);
 
-	if( ud != nullptr )
+	if( ud == nullptr )
+		return 0;
+
+	if( count_players )
 		return ud->target_count;
 
-	return 0;
+	return max( ud->target_count - ud->target_count_player, 0 );
 }
 
 /**
