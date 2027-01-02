@@ -2056,6 +2056,14 @@ int32 skill_break_equip(block_list *src, block_list *bl, uint16 where, int32 rat
 					continue;
 			}
 			if (flag) {
+				// Two-handed weapons are found in the left hand slot first, but have to be reported as the weapon.
+				// Shadow equipment locations do not fit into the packet.
+				uint32 position = (sd->inventory.u.items_inventory[j].equip&EQP_HAND_R) ? EQP_HAND_R : equip_bitmask[i];
+
+				// The client looks up the equipped item, so this has to be sent before it is unequipped.
+				if (position <= UINT16_MAX)
+					clif_item_damaged(*sd, static_cast<uint16>(position));
+
 				sd->inventory.u.items_inventory[j].attribute = 1;
 				pc_unequipitem(sd, j, 3);
 			}
