@@ -606,11 +606,11 @@ OnStartArena:
 	set .@region$, (compare(strnpcinfo(4),"arug"))?"Valfreyja":"Nithafjoll";
 	// Lower castle Economy
 	set .@Economy,getcastledata(strnpcinfo(4),CD_CURRENT_ECONOMY)-5;
-	if (.@Economy < 0) set .@Economy, 0;
+	if (.@Economy < 1) set .@Economy, 1;
 	setcastledata strnpcinfo(4),CD_CURRENT_ECONOMY,.@Economy;
 	// Lower Castle Defence
 	set .@Defence,getcastledata(strnpcinfo(4),CD_CURRENT_DEFENSE)-5;
-	if (.@Defence < 0) set .@Defence, 0;
+	if (.@Defence < 1) set .@Defence, 1;
 	setcastledata strnpcinfo(4),CD_CURRENT_DEFENSE,.@Defence;
 	// Set new owner
 	setcastledata strnpcinfo(4),CD_GUILD_ID,.@GID;
