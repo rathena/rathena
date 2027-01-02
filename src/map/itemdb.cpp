@@ -2699,6 +2699,168 @@ uint64 ItemEnchantDatabase::parseBodyNode( const ryml::NodeRef& node ){
 				}
 			}
 
+			if( this->nodeExists( slotNode, "RandomUpgrades" ) ){
+				for( const ryml::NodeRef& upgradeNode : slotNode["RandomUpgrades"] ){
+					std::string enchant_name;
+
+					if( !this->asString( upgradeNode, "Enchant", enchant_name ) ){
+						return 0;
+					}
+
+					std::shared_ptr<item_data> enchant_item = item_db.search_aegisname( enchant_name.c_str() );
+
+					if( enchant_item == nullptr ){
+						this->invalidWarning( upgradeNode["Enchant"], "Unknown item \"%s\".\n", enchant_name.c_str() );
+						return 0;
+					}
+
+					std::shared_ptr<s_item_enchant_random_upgrade> random_upgrade = util::umap_find( enchant_slot->random_upgrade.enchants, enchant_item->nameid );
+					bool random_upgrade_exists = random_upgrade != nullptr;
+
+					if( !random_upgrade_exists ){
+						if( !this->nodesExist( upgradeNode, { "Items" } ) ){
+							return 0;
+						}
+
+						random_upgrade = std::make_shared<s_item_enchant_random_upgrade>();
+						random_upgrade->enchant_item_id = enchant_item->nameid;
+					}
+
+					if( this->nodeExists( upgradeNode, "Price" ) ){
+						uint32 zeny;
+
+						if( !this->asUInt32( upgradeNode, "Price", zeny ) ){
+							return 0;
+						}
+
+						if( zeny > MAX_ZENY ){
+							this->invalidWarning( upgradeNode["Price"], "Price %u exceeds MAX_ZENY. Capping...\n", zeny );
+							zeny = MAX_ZENY;
+						}
+
+						random_upgrade->zeny = zeny;
+					}else{
+						if( !random_upgrade_exists ){
+							random_upgrade->zeny = 0;
+						}
+					}
+
+					if( !this->parseMaterials( upgradeNode, random_upgrade->materials ) ){
+						return 0;
+					}
+
+					if( this->nodeExists( upgradeNode, "Items" ) ){
+						for( const ryml::NodeRef& itemNode : upgradeNode["Items"] ){
+							std::string upgrade_name;
+
+							if( !this->asString( itemNode, "Item", upgrade_name ) ){
+								return 0;
+							}
+
+							std::shared_ptr<item_data> upgrade_item = item_db.search_aegisname( upgrade_name.c_str() );
+
+							if( upgrade_item == nullptr ){
+								this->invalidWarning( itemNode["Item"], "Unknown item \"%s\".\n", upgrade_name.c_str() );
+								return 0;
+							}
+
+							uint32 chance;
+
+							if( !this->asUInt32Rate( itemNode, "Chance", chance, 100000 ) ){
+								return 0;
+							}
+
+							if( chance > 0 ){
+								random_upgrade->enchants[upgrade_item->nameid] = chance;
+							}else{
+								random_upgrade->enchants.erase( upgrade_item->nameid );
+							}
+						}
+					}
+
+					if( !random_upgrade_exists ){
+						enchant_slot->random_upgrade.enchants[random_upgrade->enchant_item_id] = random_upgrade;
+					}
+				}
+			}
+
+			if( this->nodeExists( slotNode, "PerfectUpgrades" ) ){
+				for( const ryml::NodeRef& upgradeNode : slotNode["PerfectUpgrades"] ){
+					std::string enchant_name;
+
+					if( !this->asString( upgradeNode, "Enchant", enchant_name ) ){
+						return 0;
+					}
+
+					std::shared_ptr<item_data> enchant_item = item_db.search_aegisname( enchant_name.c_str() );
+
+					if( enchant_item == nullptr ){
+						this->invalidWarning( upgradeNode["Enchant"], "Unknown item \"%s\".\n", enchant_name.c_str() );
+						return 0;
+					}
+
+					std::string upgrade_name;
+
+					if( !this->asString( upgradeNode, "Upgrade", upgrade_name ) ){
+						return 0;
+					}
+
+					std::shared_ptr<item_data> upgrade_item = item_db.search_aegisname( upgrade_name.c_str() );
+
+					if( upgrade_item == nullptr ){
+						this->invalidWarning( upgradeNode["Upgrade"], "Unknown item \"%s\".\n", upgrade_name.c_str() );
+						return 0;
+					}
+
+					std::shared_ptr<s_item_enchant_perfect_upgrade> perfect_upgrade = util::umap_find( enchant_slot->perfect_upgrade.enchants, enchant_item->nameid );
+					bool perfect_upgrade_exists = perfect_upgrade != nullptr;
+
+					if( !perfect_upgrade_exists ){
+						perfect_upgrade = std::make_shared<s_item_enchant_perfect_upgrade>();
+						perfect_upgrade->enchant_item_id = enchant_item->nameid;
+					}
+
+					std::shared_ptr<s_item_enchant_perfect> upgrade = util::umap_find( perfect_upgrade->enchants, upgrade_item->nameid );
+					bool upgrade_exists = upgrade != nullptr;
+
+					if( !upgrade_exists ){
+						upgrade = std::make_shared<s_item_enchant_perfect>();
+						upgrade->item_id = upgrade_item->nameid;
+					}
+
+					if( this->nodeExists( upgradeNode, "Price" ) ){
+						uint32 zeny;
+
+						if( !this->asUInt32( upgradeNode, "Price", zeny ) ){
+							return 0;
+						}
+
+						if( zeny > MAX_ZENY ){
+							this->invalidWarning( upgradeNode["Price"], "Price %u exceeds MAX_ZENY. Capping...\n", zeny );
+							zeny = MAX_ZENY;
+						}
+
+						upgrade->zeny = zeny;
+					}else{
+						if( !upgrade_exists ){
+							upgrade->zeny = 0;
+						}
+					}
+
+					if( !this->parseMaterials( upgradeNode, upgrade->materials ) ){
+						return 0;
+					}
+
+					if( !upgrade_exists ){
+						perfect_upgrade->enchants[upgrade->item_id] = upgrade;
+					}
+
+					if( !perfect_upgrade_exists ){
+						enchant_slot->perfect_upgrade.enchants[perfect_upgrade->enchant_item_id] = perfect_upgrade;
+					}
+				}
+			}
+
 			if( !slot_exists ){
 				enchant->slots[slot] = enchant_slot;
 			}
