@@ -29817,13 +29817,13 @@ Body:
     CastTime: 2000
     Duration1:
       - Level: 1
-        Time: 42000
+        Time: 30000
       - Level: 2
-        Time: 54000
+        Time: 45000
       - Level: 3
-        Time: 66000
+        Time: 60000
       - Level: 4
-        Time: 78000
+        Time: 75000
       - Level: 5
         Time: 90000
     Requires:
@@ -30130,7 +30130,6 @@ Body:
       - Level: 5
         Time: 9000
     AfterCastActDelay: 1000
-    Duration2: 1500
     Cooldown: 5000
     FixedCastTime: 1000
     Requires:
@@ -30150,7 +30149,6 @@ Body:
       ItemCost:
         - Item: Slug_Bullet
           Amount: 1
-    Status: Stun
   - Id: 2571
     Name: RL_HAMMER_OF_GOD
     Description: Hammer of God

@@ -560,6 +560,7 @@
     <ClInclude Include="skills/gunslinger/missionbombard.hpp" />
     <ClInclude Include="skills/gunslinger/onlyonebullet.hpp" />
     <ClInclude Include="skills/gunslinger/piercingshot.hpp" />
+    <ClInclude Include="skills/gunslinger/platinumalter.hpp" />
     <ClInclude Include="skills/gunslinger/quickdrawshot.hpp" />
     <ClInclude Include="skills/gunslinger/rapidshower.hpp" />
     <ClInclude Include="skills/gunslinger/richscoin.hpp" />
@@ -2472,6 +2473,9 @@
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="skills/gunslinger/piercingshot.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="skills/gunslinger/platinumalter.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="skills/gunslinger/quickdrawshot.cpp">

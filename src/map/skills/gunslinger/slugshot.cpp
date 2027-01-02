@@ -3,14 +3,13 @@
 
 #include "slugshot.hpp"
 
+#include <common/utils.hpp>
+
+#include "map/battle.hpp"
 #include "map/path.hpp"
 #include "map/status.hpp"
 
 SkillSlugShot::SkillSlugShot() : WeaponSkillImpl(RL_SLUGSHOT) {
-}
-
-void SkillSlugShot::applyAdditionalEffects(block_list* src, block_list* target, uint16 skill_lv, t_tick tick, int32 attack_type, enum damage_lv dmg_lv) const {
-	sc_start(src, target, SC_STUN, 100, skill_lv, skill_get_time2(getSkillId(), skill_lv));
 }
 
 void SkillSlugShot::calculateSkillRatio(const Damage* wd, const block_list* src, const block_list* target, uint16 skill_lv, int32& skillratio, int32 mflag) const {
@@ -25,12 +24,14 @@ void SkillSlugShot::calculateSkillRatio(const Damage* wd, const block_list* src,
 }
 
 void SkillSlugShot::modifyHitRate(int16& hit_rate, const block_list* src, const block_list* target, uint16 skill_lv) const {
-	int8 dist = distance_bl(src, target);
+	int32 dist = static_cast<int32>(distance_math_bl(src, target));
 
-	if (dist > 3) {
-		// Reduce n hitrate for each cell after initial 3 cells. Different each level
-		// -10:-9:-8:-7:-6
-		dist -= 3;
-		hit_rate -= ((11 - skill_lv) * dist);
+	if (dist > 2) {
+		// Each cell from the 3rd on lowers the final hit chance. Different each level
+		// -10%:-9%:-8%:-7%:-6%
+		int32 penalty = (11 - skill_lv) * (dist - 2);
+
+		hit_rate = cap_value(hit_rate, battle_config.min_hitrate, battle_config.max_hitrate);
+		hit_rate = static_cast<int16>(hit_rate * (100 - penalty) / 100);
 	}
 }

@@ -7380,6 +7380,8 @@ static uint16 status_calc_watk(block_list *bl, status_change *sc, int32 watk)
 		watk -= watk * sc->getSCE(SC__ENERVATION)->val2 / 100;
 	if(sc->getSCE(SC_STRIKING))
 		watk += sc->getSCE(SC_STRIKING)->val2;
+	if (sc->getSCE(SC_P_ALTER))
+		watk += sc->getSCE(SC_P_ALTER)->val2;
 	if(sc->getSCE(SC_RUSHWINDMILL))
 		watk += sc->getSCE(SC_RUSHWINDMILL)->val3;
 	if(sc->getSCE(SC_FIRE_INSIGNIA) && sc->getSCE(SC_FIRE_INSIGNIA)->val1 == 2)
@@ -10924,6 +10926,8 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 			val2 = val1*20; // SP gained
 			break;
 		case SC_KYRIE:
+			if( val2 > 0 ) // Platinum Alter sets the values of its own barrier
+				break;
 			if( val4 ) { // Formulas for Praefatio
 				val2 = (status->max_hp * (val1 * 2 + 10) / 100) + val4 * 2; //%Max HP to absorb
 				val3 = 6 + val1; //Hits
@@ -12606,8 +12610,7 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 				uint8 n = 10;
 				if (sd)
 					n = (uint8)sd->spiritball_old;
-				val2 = 10 * n; // +atk
-				val3 = (status->max_hp * (val1 * 5) / 100); // Barrier HP
+				val2 = 10 * (n + val1); // +watk
 			}
 			break;
 		case SC_E_CHAIN:

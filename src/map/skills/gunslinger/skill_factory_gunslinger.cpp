@@ -42,6 +42,7 @@
 #include "missionbombard.cpp"
 #include "onlyonebullet.cpp"
 #include "piercingshot.cpp"
+#include "platinumalter.cpp"
 #include "quickdrawshot.cpp"
 #include "rapidshower.cpp"
 #include "richscoin.cpp"
@@ -161,7 +162,7 @@ std::unique_ptr<const SkillImpl> SkillFactoryGunslinger::create(const e_skill sk
 		case RL_MASS_SPIRAL:
 			return std::make_unique<SkillMassSpiral>();
 		case RL_P_ALTER:
-			return std::make_unique<StatusSkillImpl>(skill_id);
+			return std::make_unique<SkillPlatinumAlter>();
 		case RL_QD_SHOT:
 			return std::make_unique<SkillQuickDrawShot>();
 		case RL_RICHS_COIN:

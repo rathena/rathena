@@ -5667,11 +5667,14 @@ Body:
   - Status: P_Alter
     Icon: EFST_P_ALTER
     DurationLookup: RL_P_ALTER
+    CalcFlags:
+      Watk: true
     Flags:
       NoSave: true
       NoDispell: true
       NoBanishingBuster: true
       NoClearance: true
+      RemoveOnUnequipWeapon: true
     Fail:
       Heat_Barrel: true
       MadnessCancel: true

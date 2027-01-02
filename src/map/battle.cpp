@@ -1377,17 +1377,6 @@ bool battle_status_block_damage(block_list *src, block_list *target, status_chan
 			break;
 	}
 
-	if ((sce = sc->getSCE(SC_P_ALTER)) && damage > 0) {
-		clif_specialeffect(target, EF_GUARD, AREA);
-		sce->val3 -= static_cast<int32>(cap_value(damage, INT_MIN, INT_MAX));
-		if (sce->val3 >= 0)
-			damage = 0;
-		else
-			damage = -sce->val3;
-		if (sce->val3 <= 0)
-			status_change_end(target, SC_P_ALTER);
-	}
-
 	if ((sce = sc->getSCE(SC_TUNAPARTY)) && damage > 0) {
 		sce->val2 -= static_cast<int32>(cap_value(damage, INT_MIN, INT_MAX));
 		if (sce->val2 >= 0)
@@ -3870,12 +3859,6 @@ static void battle_calc_attack_masteries(struct Damage* wd, block_list *src,bloc
 				ATK_ADD(wd->damage, wd->damage2, 10 * sc->getSCE(SC_GN_CARTBOOST)->val1);
 #ifdef RENEWAL
 				ATK_ADD(wd->masteryAtk, wd->masteryAtk2, 10 * sc->getSCE(SC_GN_CARTBOOST)->val1);
-#endif
-			}
-			if (sc->getSCE(SC_P_ALTER)) {
-				ATK_ADD(wd->damage, wd->damage2, sc->getSCE(SC_P_ALTER)->val2);
-#ifdef RENEWAL
-				ATK_ADD(wd->masteryAtk, wd->masteryAtk2, sc->getSCE(SC_P_ALTER)->val2);
 #endif
 			}
 		}
