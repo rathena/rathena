@@ -1070,10 +1070,11 @@ bool StatusDatabase::hasSCF(status_change *sc, e_status_change_flag flag) {
 	if (sc == nullptr || sc->empty() || flag == SCF_NONE)
 		return false;
 
-	for (const auto &status_it : *this) {
-		std::shared_ptr<s_status_change_db> status = status_it.second;
+	// Look at the few active statuses, not at the whole database
+	for (const auto &status_it : *sc) {
+		std::shared_ptr<s_status_change_db> status = this->find(status_it.first);
 
-		if (sc->getSCE(status->type) && status->flag[flag])
+		if (status != nullptr && status->flag[flag])
 			return true;
 	}
 
