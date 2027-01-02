@@ -2468,7 +2468,7 @@ SC_B_TRAP	(EFST_B_TRAP)
 	desc: (Rebellion) Bind Trap effect, waiting for Flicker to be used
 	val1: SkillLv
 	val2:
-	val3: -Walk Speed (Unstackable penalty) (25 * val1)
+	val3: -Walk Speed (Unstackable penalty) (90)
 
 SC_H_MINE	(EFST_H_MINE)
 	desc: (Rebellion) Howling Mine effect, waiting for Flicker to be used

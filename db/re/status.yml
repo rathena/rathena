@@ -5975,10 +5975,12 @@ Body:
     CalcFlags:
       Speed: true
     Flags:
+      BossResist: true
       Debuff: true
       NoDispell: true
       NoBanishingBuster: true
       NoClearance: true
+    MinDuration: 4000
   - Status: H_Mine
     Icon: EFST_H_MINE
     DurationLookup: RL_H_MINE
