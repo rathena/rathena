@@ -1110,6 +1110,69 @@ int32 mob_count_sub(block_list *bl, va_list ap) {
 }
 
 /**
+ * Moves a monster to a random free cell of its spawn area
+ * @param md: Monster with spawn data
+ * @return true on success or false if there is no free cell
+ */
+static bool mob_search_spawncell_sub( mob_data& md ){
+	md.x = md.centerX;
+	md.y = md.centerY;
+
+	// Search can be skipped for boss monster spawns if spawn location is fixed
+	// We can't skip normal monsters as they should pick a random location if the cell is blocked (e.g. Icewall)
+	// The center cell has a 1/(xs*ys) chance to be picked if free
+	if ((!md.spawn->state.boss || (md.x == 0 && md.y == 0) || md.spawn->xs != 1 || md.spawn->ys != 1)
+		&& (md.spawn->xs + md.spawn->ys < 1 || !rnd_chance(1, md.spawn->xs * md.spawn->ys) || !map_getcell(md.m, md.x, md.y, CELL_CHKREACH)))
+	{
+		// Officially the area is split into 4 squares, 4 lines and 1 dot and for each of those there is one attempt
+		// We simplify this to trying 8 times in the whole area and then at the center cell even though that's not fully accurate
+
+		// Try to spawn monster in defined area (8 tries)
+		if (!map_search_freecell(&md, -1, &md.x, &md.y, md.spawn->xs-1, md.spawn->ys-1, battle_config.no_spawn_on_player?4:0, 8))
+		{
+			// If area search failed and center cell not reachable, try to spawn the monster anywhere on the map (50 tries)
+			if (!map_getcell(md.m, md.x, md.y, CELL_CHKREACH) && !map_search_freecell(&md, -1, &md.x, &md.y, -1, -1, battle_config.no_spawn_on_player?4:0))
+				return false;
+		}
+	}
+
+	return true;
+}
+
+/**
+ * Searches the cell a monster will spawn on.
+ * With mob_spawn_same_region a monster always returns to the region of the map it was first spawned in.
+ * @param md: Monster with spawn data
+ * @return true on success or false if there is no free cell
+ */
+static bool mob_search_spawncell( mob_data& md ){
+	constexpr int32 MAX_REGION_TRIES = 2000;
+
+	if( !battle_config.mob_spawn_same_region ){
+		return mob_search_spawncell_sub( md );
+	}
+
+	uint8 region = 0;
+
+	for( int32 i = 0; i < MAX_REGION_TRIES; i++ ){
+		if( !mob_search_spawncell_sub( md ) ){
+			return false;
+		}
+
+		region = map_getcellregion( md.m, md.x, md.y );
+
+		if( md.spawn_region == 0 || region == md.spawn_region ){
+			break;
+		}
+	}
+
+	// If the region was not found again, the monster stays in the one it ended up in
+	md.spawn_region = region;
+
+	return true;
+}
+
+/**
  * Mob spawning. Initialization is also variously here. (Spawn a mob in a map)
  * @param md : mob data to spawn
  * @return 0:spawned, 1:delayed, 2:error
@@ -1133,31 +1196,12 @@ int32 mob_spawn (mob_data *md)
 
 	if (md->spawn) { //Respawn data
 		md->m = md->spawn->m;
-		md->x = md->centerX;
-		md->y = md->centerY;
-
-		// Search can be skipped for boss monster spawns if spawn location is fixed
-		// We can't skip normal monsters as they should pick a random location if the cell is blocked (e.g. Icewall)
-		// The center cell has a 1/(xs*ys) chance to be picked if free
-		if ((!md->spawn->state.boss || (md->x == 0 && md->y == 0) || md->spawn->xs != 1 || md->spawn->ys != 1)
-			&& (md->spawn->xs + md->spawn->ys < 1 || !rnd_chance(1, md->spawn->xs * md->spawn->ys) || !map_getcell(md->m, md->x, md->y, CELL_CHKREACH)))
-		{
-			// Officially the area is split into 4 squares, 4 lines and 1 dot and for each of those there is one attempt
-			// We simplify this to trying 8 times in the whole area and then at the center cell even though that's not fully accurate
-
-			// Try to spawn monster in defined area (8 tries)
-			if (!map_search_freecell(md, -1, &md->x, &md->y, md->spawn->xs-1, md->spawn->ys-1, battle_config.no_spawn_on_player?4:0, 8))
-			{
-				// If area search failed and center cell not reachable, try to spawn the monster anywhere on the map (50 tries)
-				if (!map_getcell(md->m, md->x, md->y, CELL_CHKREACH) && !map_search_freecell(md, -1, &md->x, &md->y, -1, -1, battle_config.no_spawn_on_player?4:0))
-				{
-					// Retry again later
-					if (md->spawn_timer != INVALID_TIMER)
-						delete_timer(md->spawn_timer, mob_delayspawn);
-					md->spawn_timer = add_timer(tick + battle_config.mob_respawn_time, mob_delayspawn, md->id, 0);
-					return 1;
-				}
-			}
+		if( !mob_search_spawncell( *md ) ){
+			// Retry again later
+			if (md->spawn_timer != INVALID_TIMER)
+				delete_timer(md->spawn_timer, mob_delayspawn);
+			md->spawn_timer = add_timer(tick + battle_config.mob_respawn_time, mob_delayspawn, md->id, 0);
+			return 1;
 		}
 		if( battle_config.no_spawn_on_player > 99 && map_foreachinallrange(mob_count_sub, md, AREA_SIZE, BL_PC) )
 		{ // retry again later (players on sight)

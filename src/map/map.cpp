@@ -2972,6 +2972,8 @@ int32 map_delinstancemap(int32 m)
 	mapdata->damage_adjust = {};
 	mapdata->initMapFlags();
 	mapdata->skill_damage.clear();
+	mapdata->regions_labeled = false;
+	mapdata->regions.clear();
 	mapdata->instance_id = 0;
 
 	mapindex_removemap(mapdata->index);
@@ -3392,6 +3394,94 @@ int32 map_getcellp(struct map_data* m,int16 x,int16 y,cell_chk cellchk)
 		default:
 			return 0;
 	}
+}
+
+/**
+ * Numbers the regions of a map. A region is a set of cells that can be reached from each other by walking,
+ * different regions of a map are connected by warps only or not at all.
+ * Regions smaller than MIN_REGION_CELLS are gaps in the scenery and share the number 0.
+ * @param mapdata: Map to label
+ */
+static void map_label_regions( map_data& mapdata ){
+	constexpr size_t MIN_REGION_CELLS = 20;
+
+	const int32 xs = mapdata.xs, ys = mapdata.ys;
+	std::vector<uint8> regions( static_cast<size_t>( xs ) * ys, 0 );
+	std::vector<bool> visited( regions.size(), false );
+	std::vector<int32> cells;
+	uint8 count = 0;
+
+	// An ice wall is only temporary. The last row and column are not walkable, see map_getcellp
+	auto is_walkable = [&mapdata, xs, ys]( int32 x, int32 y ) -> bool {
+		if( x < 0 || y < 0 || x >= xs - 1 || y >= ys - 1 ){
+			return false;
+		}
+
+		const mapcell& cell = mapdata.cell[x + y * xs];
+
+		return cell.walkable || cell.icewall;
+	};
+
+	mapdata.regions_labeled = true;
+	mapdata.regions.clear();
+
+	for( int32 start = 0; start < xs * ys && count < UINT8_MAX; start++ ){
+		if( visited[start] || !is_walkable( start % xs, start / xs ) ){
+			continue;
+		}
+
+		visited[start] = true;
+		cells.assign( 1, start );
+
+		for( size_t i = 0; i < cells.size(); i++ ){
+			const int32 x = cells[i] % xs, y = cells[i] / xs;
+
+			// A diagonal step requires both adjacent cells to be walkable, so four directions are enough
+			constexpr int32 steps[4][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
+
+			for( const auto& step : steps ){
+				const int32 nx = x + step[0], ny = y + step[1];
+
+				if( is_walkable( nx, ny ) && !visited[nx + ny * xs] ){
+					visited[nx + ny * xs] = true;
+					cells.push_back( nx + ny * xs );
+				}
+			}
+		}
+
+		if( cells.size() >= MIN_REGION_CELLS ){
+			count++;
+
+			for( int32 cell : cells ){
+				regions[cell] = count;
+			}
+		}
+	}
+
+	if( count > 1 ){
+		mapdata.regions = std::move( regions );
+	}
+}
+
+/**
+ * Returns the region of a map a cell belongs to. The regions are determined on the first call for a map.
+ * @param m: Map ID
+ * @param x: X coordinate
+ * @param y: Y coordinate
+ * @return number of the region or 0 if the map has only one or the cell does not belong to any
+ */
+uint8 map_getcellregion( int16 m, int16 x, int16 y ){
+	map_data* mapdata = map_getmapdata( m );
+
+	if( mapdata == nullptr || mapdata->cell == nullptr || x < 0 || y < 0 || x >= mapdata->xs || y >= mapdata->ys ){
+		return 0;
+	}
+
+	if( !mapdata->regions_labeled ){
+		map_label_regions( *mapdata );
+	}
+
+	return mapdata->regions.empty() ? 0 : mapdata->regions[x + y * mapdata->xs];
 }
 
 /*==========================================

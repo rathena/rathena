@@ -367,6 +367,7 @@ struct mob_data : public block_list {
 	struct spawn_data *spawn; //Spawn data.
 	int32 spawn_timer; //Required for Convex Mirror
 	int16 centerX, centerY; // Spawn center of this individual monster
+	uint8 spawn_region; // Region of the map this monster was first spawned in, see map_getcellregion
 	struct s_mob_lootitem *lootitems;
 	int16 mob_id;
 	int32 level;
