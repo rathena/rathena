@@ -212,6 +212,7 @@ void hom_calc_skilltree(homun_data *hd);
 int16 hom_checkskill(homun_data *hd,uint16 skill_id);
 uint16 hom_skill_get_min_level(int32 class_, uint16 skill_id);
 void hom_gainexp(homun_data *hd,t_exp exp);
+t_exp hom_payexp(homun_data& hd, t_exp exp);
 int32 hom_levelup(homun_data *hd);
 int32 hom_evolution(homun_data *hd);
 int32 hom_mutate(homun_data *hd,int32 homun_id);

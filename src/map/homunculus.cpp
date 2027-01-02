@@ -747,6 +747,26 @@ void hom_gainexp(homun_data *hd,t_exp exp)
 }
 
 /**
+* Give the homunculus its share of the base EXP of its owner
+* @param hd
+* @param exp Base EXP the owner gained
+* @return EXP taken from the owner
+*/
+t_exp hom_payexp(homun_data& hd, t_exp exp)
+{
+	// Since 2021-03-03 a homunculus S at its maximum level no longer takes EXP from its owner
+	if (hom_class2type(hd.homunculus.class_) == HT_S && hd.homunculus.level >= battle_config.hom_S_max_level)
+		return 0;
+
+	exp = exp * battle_config.homunculus_exp_gain / 100;
+
+	if (exp > 0)
+		hom_gainexp(&hd, exp);
+
+	return exp;
+}
+
+/**
 * Increase homunculus intimacy
 * @param hd
 * @param value Added intimacy

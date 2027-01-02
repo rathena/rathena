@@ -3102,6 +3102,15 @@ int32 mob_dead(mob_data *md, block_list *src, int32 type)
 		if(battle_config.mobs_level_up && md->level > md->db->lv) // [Valaris]
 			bonus += (md->level-md->db->lv)*battle_config.mobs_level_up_exp_rate;
 
+		t_exp mob_base_exp = md->db->base_exp;
+
+		// The MVP EXP is taken out of the base EXP, each EXP type keeps its own server rate
+		if (mvp_sd != nullptr && md->db->mexp > 0 && battle_config.mvp_exp_rate > 0) {
+			double mvp_share = static_cast<double>(md->db->mexp) * battle_config.base_exp_rate / battle_config.mvp_exp_rate;
+
+			mob_base_exp -= static_cast<t_exp>(cap_value(mvp_share, 0, mob_base_exp));
+		}
+
 		for( i = 0; i < md->dmglog.size(); i++ ){
 			const s_dmglog& entry = md->dmglog[i];
 			int32 flag=1,zeny=0;
@@ -3152,10 +3161,10 @@ int32 mob_dead(mob_data *md, block_list *src, int32 type)
 					zeny*=rnd()%250;
 			}
 
-			if (map_getmapflag(m, MF_NOBASEEXP) || !md->db->base_exp)
+			if (map_getmapflag(m, MF_NOBASEEXP) || mob_base_exp == 0)
 				base_exp = 0;
 			else {
-				double exp = apply_rate2(md->db->base_exp, per, 1);
+				double exp = apply_rate2(mob_base_exp, per, 1);
 				exp = apply_rate(exp, bonus);
 				exp = apply_rate(exp, map_getmapflag(m, MF_BEXP));
 				base_exp = (t_exp)cap_value(exp, 1, MAX_EXP);
@@ -3198,10 +3207,7 @@ int32 mob_dead(mob_data *md, block_list *src, int32 type)
 					flag = 0;
 				}
 			}
-#ifdef RENEWAL
-			if (base_exp && tmpsd[i] && tmpsd[i]->hd)
-				hom_gainexp(tmpsd[i]->hd, base_exp * battle_config.homunculus_exp_gain / 100); // Homunculus only receive 10% of EXP
-#else
+#ifndef RENEWAL
 			if (base_exp && md->dmglog[i].flag == MDLF_HOMUN) //tmpsd[i] is null if it has no homunc.
 				hom_gainexp(tmpsd[i]->hd, base_exp);
 #endif

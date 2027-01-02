@@ -8469,6 +8469,12 @@ void pc_gainexp(map_session_data *sd, block_list *src, t_exp base_exp, t_exp job
 		// The guild takes its share after all bonuses have been added
 		if (sd->status.guild_id>0)
 			base_exp -= guild_payexp(sd,base_exp);
+
+#ifdef RENEWAL
+		// The homunculus takes its share from what is left after the guild tax
+		if (hom_is_active(sd->hd))
+			base_exp -= hom_payexp(*sd->hd, base_exp);
+#endif
 	}
 
 	flag = ((base_exp) ? 1 : 0) |

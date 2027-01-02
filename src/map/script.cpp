@@ -11174,10 +11174,6 @@ BUILDIN_FUNC(getexp){
 		job = (int64) cap_value(job * bonus, 0, MAX_EXP);
 
 	pc_gainexp(sd, nullptr, base, job, 1);
-#ifdef RENEWAL
-	if (base && sd->hd)
-		hom_gainexp(sd->hd, base * battle_config.homunculus_exp_gain / 100); // Homunculus only receive 10% of EXP
-#endif
 
 	return SCRIPT_CMD_SUCCESS;
 }

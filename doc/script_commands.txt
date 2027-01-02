@@ -4830,7 +4830,8 @@ experience points. Used for a quest reward. Negative values won't work.
 
 The EXP values are adjustted by 'quest_exp_rate' config value, VIP bonus, Guild
 Tax and EXP boost items such Battle Manual, Bubble Gum, or items that have
-SC_EXPBOOST or SC_ITEMBOOST.
+SC_EXPBOOST or SC_ITEMBOOST. In renewal, an active homunculus takes its share of
+the base EXP ('homunculus_exp_gain').
 
 	getexp 10000,5000;
 
