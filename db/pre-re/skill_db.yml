@@ -28389,6 +28389,9 @@ Body:
           Amount: 96
       Weapon:
         Rifle: true
+      Ammo:
+        Bullet: true
+      AmmoAmount: 1
   - Id: 2570
     Name: RL_SLUGSHOT
     Description: Slug Shot

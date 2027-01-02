@@ -5705,6 +5705,8 @@ Body:
       NoDispell: true
       NoBanishingBuster: true
       NoClearance: true
+    Fail:
+      Anti_M_Blast: true
   - Status: B_Trap
     Icon: EFST_B_TRAP
     DurationLookup: RL_B_TRAP
