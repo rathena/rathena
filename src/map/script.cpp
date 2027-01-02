@@ -6159,7 +6159,7 @@ BUILDIN_FUNC(input)
 	max = (script_hasdata(st,4) ? script_getnum(st,4) : script_config.input_max_value);
 
 #ifdef SECURE_NPCTIMEOUT
-	sd->npc_idle_type = NPCT_WAIT;
+	sd->npc_idle_type = NPCT_INPUT;
 #endif
 
 	if( !sd->state.menu_or_input )
