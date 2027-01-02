@@ -4877,7 +4877,7 @@ int32 status_calc_pc_sub(map_session_data* sd, uint8 opt)
 			sd->bonus.long_attack_atk_rate += sc->getSCE(SC_LUXANIMA)->val3;
 		}
 		if (sc->getSCE(SC_STRIKING))
-			sd->bonus.perfect_hit += 20 + 10 * pc_checkskill(sd, SO_STRIKING);
+			sd->bonus.perfect_hit += 20 + 10 * sc->getSCE(SC_STRIKING)->val1;
 
 		if( sc->getSCE( SC_RUSH_QUAKE2 ) ){
 			sd->bonus.short_attack_atk_rate += 5 * sc->getSCE( SC_RUSH_QUAKE2 )->val1;
@@ -7815,8 +7815,8 @@ static defType status_calc_def(block_list *bl, status_change *sc, int32 def)
 		def += def * sc->getSCE(SC_NEUTRALBARRIER)->val2 / 100;
 	if( sc->getSCE(SC_PRESTIGE) )
 		def += sc->getSCE(SC_PRESTIGE)->val3;
-	if( sc->getSCE(SC_BANDING) && sc->getSCE(SC_BANDING)->val2 > 1 )
-		def += 6 * sc->getSCE(SC_BANDING)->val1;
+	if( sc->hasSCE(SC_BANDING) )
+		def += sc->getSCE(SC_BANDING)->val3;
 	if( sc->getSCE(SC_ECHOSONG) )
 		def += sc->getSCE(SC_ECHOSONG)->val3;
 	if( sc->getSCE(SC_CAMOUFLAGE) )
@@ -8156,8 +8156,13 @@ static uint16 status_calc_speed(block_list *bl, status_change *sc, int32 speed)
 			val = max( val, 1 * pc_checkskill(sd,TF_MISS) );
 		if( sc->getSCE(SC_CLOAKING) && (sc->getSCE(SC_CLOAKING)->val4&1) == 1 )
 			val = max( val, sc->getSCE(SC_CLOAKING)->val1 >= 10 ? 25 : 3 * sc->getSCE(SC_CLOAKING)->val1 - 3 );
-		if( sc->getSCE(SC_BERSERK) )
+		if( sc->hasSCE(SC_BERSERK) ){
+#ifdef RENEWAL
+			val = max( val, sd != nullptr ? 30 : 25 );
+#else
 			val = max( val, 25 );
+#endif
+		}
 		if( sc->getSCE(SC_RUN) )
 			val = max( val, 55 );
 		if( sc->getSCE(SC_AVOID) )
@@ -8245,7 +8250,6 @@ static int16 status_calc_aspd(block_list *bl, status_change *sc, bool fixed)
 		enum sc_type sc_val;
 
 		if (!sc->getSCE(SC_QUAGMIRE)) {
-			// !TODO: How does Two-Hand Quicken, Adrenaline Rush, and Spear quick change? (+10%)
 			if (bonus < 7 && (sc->getSCE(SC_TWOHANDQUICKEN) || sc->getSCE(SC_ONEHAND) || sc->getSCE(SC_MERC_QUICKEN) || sc->getSCE(SC_ADRENALINE) || sc->getSCE(SC_SPEARQUICKEN)))
 				bonus = 7;
 			else if (bonus < 6 && sc->getSCE(SC_ADRENALINE2))
@@ -8353,6 +8357,14 @@ static int16 status_calc_aspd(block_list *bl, status_change *sc, bool fixed)
 		uint8 skill_lv;
 
 		if (sd) {
+			// These also reduce the delay after attack by 10%, on top of the fixed bonus
+			if (sc->hasSCE(SC_TWOHANDQUICKEN))
+				bonus += 10;
+			if (sc->hasSCE(SC_ADRENALINE))
+				bonus += 10;
+			if (sc->hasSCE(SC_SPEARQUICKEN))
+				bonus += 10;
+
 			if ((skill_lv = pc_checkskill(sd, BA_MUSICALLESSON)) > 0)
 				bonus += skill_lv;
 			if ((skill_lv = pc_checkskill(sd, RG_PLAGIARISM)) > 0)
@@ -11190,6 +11202,7 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 			if (val3 == 1) { // Target
 				// Causes blind for duration of pyrexia, unreducable and unavoidable, but can be healed with e.g. green potion
 				status_change_start(src, bl, SC_BLIND, 10000, val1, 0, 0, 0, tick, SCSTART_NOAVOID | SCSTART_NOTICKDEF | SCSTART_NORATEDEF);
+				status_change_start(src, bl, SC_HALLUCINATION, 10000, val1, 0, 0, 0, tick, SCSTART_NOAVOID | SCSTART_NOTICKDEF | SCSTART_NORATEDEF);
 				tick_time = status_get_sc_interval(type);
 				val4 = tick - tick_time; // Remaining time
 			} else // Caster
@@ -12160,8 +12173,8 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 			val2 = 150; // WATK/MATK bonus
 			break;
 		case SC_BANDING:
-			val2 = (sd ? skill_banding_count(sd) : 1);
-			tick_time = 5000; // [GodLesZ] tick time
+			val2 = skill_banding_count(sd);
+			val3 = (15 + 3 * val1) * val2; // DEF bonus
 			break;
 		case SC_MAGNETICFIELD:
 			tick_time = 1000; // [GodLesZ] tick time
@@ -12337,7 +12350,7 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 				val3 = 0;
 			break;
 		case SC_KYOUGAKU:
-			val2 = 2*val1 + rnd()%val1;
+			val2 = rnd_value(2 * val1, 3 * val1);
 			clif_status_change(bl,EFST_ACTIVE_MONSTER_TRANSFORM,1,0,1002,0,0);
 			break;
 		case SC_KAGEMUSYA:
@@ -12612,9 +12625,9 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 				val4 = status_get_lv(src) / 12;
 			break;
 		case SC_BITESCAR: {
-				const struct status_data *b_status = status_get_base_status(src); // Base Status
+				const map_session_data* ssd = BL_CAST(BL_PC, src);
 
-				val2 = (status_get_max_hp(bl) * (val1 + (b_status->dex / 25))) / status_get_max_hp(bl); // MHP% damage
+				val2 = val1 + (ssd != nullptr ? ssd->status.dex : status_get_base_status(src)->dex) / 25; // MHP% damage (Base DEX without bonuses)
 				tick_time = 1000;
 				val4 = tick / tick_time;
 			}
@@ -14745,14 +14758,6 @@ TIMER_FUNC(status_change_timer){
 			break;
 		sc_timer_next(10000 + tick);
 		return 0;
-
-	case SC_BANDING:
-		if( status_charge(bl, 0, 7 - sce->val1) ) {
-			sce->val2 = (sd ? skill_banding_count(sd) : 1);
-			sc_timer_next(5000 + tick);
-			return 0;
-		}
-		break;
 
 	case SC_REFLECTDAMAGE:
 		if( --(sce->val4) > 0 ) {
