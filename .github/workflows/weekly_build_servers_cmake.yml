@@ -7,28 +7,31 @@ concurrency:
 
 on:
   workflow_dispatch:
+  schedule:
+    # Scheduled every Sunday at 03:23 UTC.
+    - cron: '23 3 * * 0'
   push:
     branches:
       - master
+    paths:
+      # This workflow should run when
+      # 1) its own workflow configuration file was changed
+      - '.github/workflows/weekly_build_servers_cmake.yml'
+      # 2) a CMake related file was changed
+      - '**/CMakeLists.txt'
   pull_request:
     paths:
       # This workflow should run when
       # 1) its own workflow configuration file was changed
       - '.github/workflows/weekly_build_servers_cmake.yml'
-      # 2) a source code file in the src directory was changed
-      - 'src/**'
-      # 3) a source code file in the 3rdparty directory was changed
-      - '3rdparty/**'
-      # 4) a CMake related file was changed
+      # 2) a CMake related file was changed
       - '**/CMakeLists.txt'
 
 jobs:
   build:
-    # Github Actions checks for '[ci skip]', '[skip ci]', '[no ci]', '[skip actions]', or '[actions skip]' but not a hyphenated version.
-    # It's a catch-all incase a Pull Request has been opened and someone is on auto-pilot.
-    if: "!contains(github.event.head_commit.message, 'ci-skip')"
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
           # The ubuntu-latest label currently points to ubuntu-26.04.
           # Available: ubuntu-24.04, ubuntu-26.04
