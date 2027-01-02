@@ -1,5 +1,8 @@
-name: Build servers in Pre-Renewal and Renewal
-# build_servers_modes.yml
+name: Always - Validate NPC Scripts and DB Changes
+# always_npc_db_validation.yml
+
+# For NPC and DB validation we only need two builds: one of Renewal and one for Pre-Renewal checks.
+# NPC scripts and database files are not platform dependent, so we can achieve this validation using only a simple linux setup.
 
 concurrency:
   group: ${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}
@@ -14,18 +17,18 @@ on:
     paths:
       # This workflow should run when
       # 1) its own workflow configuration file or a referenced action was changed
-      - '.github/workflows/build_servers_modes.yml'
+      - '.github/workflows/always_npc_db_validation.yml'
       - '.github/actions/build-linux/**'
       - '.github/actions/setup-database/**'
       - '.github/actions/setup-dependencies/**'
-      # 2) a source code file in the src directory was changed
-      - 'src/**'
-      # 3) a source code file in the 3rdparty directory was changed
-      - '3rdparty/**'
-      # 4) a CI related file was changed
+      # 2) a CI related file was changed
       - 'tools/ci/**'
-      # 5) a SQL script file in the sql-files directory was changed
+      # 3) a SQL script file in the sql-files directory was changed
       - 'sql-files/**'
+      # 4) a database file in the db directory was changed
+      - 'db/**'
+      # 5) a npc script file in the npc directory was changed
+      - 'npc/**'
 
 jobs:
   build:
@@ -39,31 +42,29 @@ jobs:
           # Available: ubuntu-24.04, ubuntu-26.04
           os: [ubuntu-24.04]
           # We run build checks for both Renewal and PRE-Renewal
-          mode: ['PRE','RE']
+          mode: ['PRE', 'RE']
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Setup Dependencies
         uses: ./.github/actions/setup-dependencies
-        with:
-          compiler: gcc
-          version: ${{ matrix.gcc }}
-
-      - name: Setup Database
-        uses: ./.github/actions/setup-database
 
       - name: Build rAthena
         uses: ./.github/actions/build-linux
         with:
           prere: ${{ matrix.mode == 'PRE' && 'yes' || 'no' }}
-          make_targets: 'all'
+          make_targets: 'import tools map'
+      
+      # npc.sh enables all NPC scripts in the custom and test folders.
+      - name: Enable All NPCs for Testing
+        run: ./tools/ci/npc.sh
 
-      - name: Run Once - login-server
-        run: ./login-server --run-once
+      - name: Run Once - yaml2sql
+        run: ./yaml2sql
 
-      - name: Run Once - char-server
-        run: ./char-server --run-once
+      - name: Setup Database
+        uses: ./.github/actions/setup-database
 
       - name: Run Once - map-server
         run: ./map-server --run-once

@@ -1,0 +1,58 @@
+name: Always - Build servers with GCC
+# always_build_servers_gcc.yml
+
+concurrency:
+  group: ${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+  pull_request:
+    paths:
+      # This workflow should run when
+      # 1) its own workflow configuration file or a referenced action was changed
+      - '.github/workflows/always_build_servers_gcc.yml'
+      - '.github/actions/build-linux/**'
+      - '.github/actions/setup-dependencies/**'
+      # 2) a source code file in the src directory was changed
+      - 'src/**'
+      # 3) a source code file in the 3rdparty directory was changed
+      - '3rdparty/**'
+      # 4) a CMake related file was changed
+      - '**/CMakeLists.txt'
+
+jobs:
+  build:
+    # Github Actions checks for '[ci skip]', '[skip ci]', '[no ci]', '[skip actions]', or '[actions skip]' but not a hyphenated version.
+    # It's a catch-all incase a Pull Request has been opened and someone is on auto-pilot.
+    if: "!contains(github.event.head_commit.message, 'ci-skip')"
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+          # The ubuntu-latest label currently points to ubuntu-26.04.
+          # Available: ubuntu-24.04, ubuntu-26.04
+          os: [ubuntu-24.04]
+          # Older versions of GCC are not available via unaltered aptitude repo lists.
+          gcc: ['9', '10', '11', '12', '13', '14']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Dependencies
+        uses: ./.github/actions/setup-dependencies
+        with:
+          compiler: gcc
+          version: ${{ matrix.gcc }}
+
+      - name: Build rAthena
+        uses: ./.github/actions/build-linux
+        env:
+          CC: gcc-${{ matrix.gcc }}
+          CXX: g++-${{ matrix.gcc }}
+        with:
+          # -Werror: to treat all warnings as errors
+          # -Wno-error=builtin-declaration-mismatch: otherwise ./configure checks fail
+          cxxflags: '-Werror -Wno-error=builtin-declaration-mismatch'
