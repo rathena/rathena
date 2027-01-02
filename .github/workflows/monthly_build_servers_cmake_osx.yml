@@ -1,5 +1,5 @@
-name: Build servers with Clang on macos
-# build_servers_cmake_osx.yml
+name: Monthly - Build servers with Clang on macOS
+# monthly_build_servers_cmake_osx.yml
 
 concurrency:
   group: ${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}
@@ -14,7 +14,7 @@ on:
     paths:
       # This workflow should run when
       # 1) its own workflow configuration file was changed
-      - '.github/workflows/build_servers_cmake_osx.yml'
+      - '.github/workflows/monthly_build_servers_cmake_osx.yml'
       # 2) a source code file in the src directory was changed
       - 'src/**'
       # 3) a source code file in the 3rdparty directory was changed

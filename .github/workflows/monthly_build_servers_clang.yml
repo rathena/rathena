@@ -1,5 +1,5 @@
-name: Build servers with Clang
-# build_servers_clang.yml
+name: Monthly - Build servers with Clang
+# monthly_build_servers_clang.yml
 
 concurrency:
   group: ${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}
@@ -14,7 +14,7 @@ on:
     paths:
       # This workflow should run when
       # 1) its own workflow configuration file or a referenced action was changed
-      - '.github/workflows/build_servers_clang.yml'
+      - '.github/workflows/monthly_build_servers_clang.yml'
       - '.github/actions/build-linux/**'
       - '.github/actions/setup-dependencies/**'
       # 2) a source code file in the src directory was changed

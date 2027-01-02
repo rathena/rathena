@@ -1,5 +1,5 @@
-name: Build servers with different packet versions
-# build_servers_packetversions.yml
+name: Monthly - Build servers in VIP mode
+# monthly_build_servers_vip.yml
 
 concurrency:
   group: ${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}
@@ -14,13 +14,18 @@ on:
     paths:
       # This workflow should run when
       # 1) its own workflow configuration file or a referenced action was changed
-      - '.github/workflows/build_servers_packetversions.yml'
+      - '.github/workflows/monthly_build_servers_vip.yml'
       - '.github/actions/build-linux/**'
+      - '.github/actions/setup-database/**'
       - '.github/actions/setup-dependencies/**'
       # 2) a source code file in the src directory was changed
       - 'src/**'
       # 3) a source code file in the 3rdparty directory was changed
       - '3rdparty/**'
+      # 4) a CI related file was changed
+      - 'tools/ci/**'
+      # 5) a SQL script file in the sql-files directory was changed
+      - 'sql-files/**'
 
 jobs:
   build:
@@ -34,9 +39,7 @@ jobs:
           # Available: ubuntu-24.04, ubuntu-26.04
           os: [ubuntu-24.04]
           # We run build checks for both Renewal and PRE-Renewal
-          mode: ['PRE','RE']
-          # Check build success for different packet-versions
-          packetver: ['20211103', '20200902', '20200401', '20180620', '20151104']
+          mode: ['PRE', 'RE']
 
     steps:
       - uses: actions/checkout@v4
@@ -44,8 +47,21 @@ jobs:
       - name: Setup Dependencies
         uses: ./.github/actions/setup-dependencies
 
+      - name: Setup Database
+        uses: ./.github/actions/setup-database
+
       - name: Build rAthena
         uses: ./.github/actions/build-linux
         with:
           prere: ${{ matrix.mode == 'PRE' && 'yes' || 'no' }}
-          packetver: ${{ matrix.packetver }}
+          vipmode: 'yes'
+          make_targets: 'server'
+
+      - name: Run Once - login-server
+        run: ./login-server --run-once
+
+      - name: Run Once - char-server
+        run: ./char-server --run-once
+
+      - name: Run Once - map-server
+        run: ./map-server --run-once
