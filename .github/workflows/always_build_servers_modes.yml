@@ -1,5 +1,5 @@
-name: Build servers with GCC
-# build_servers_gcc.yml
+name: Always - Build servers in Pre-Renewal and Renewal
+# always_build_servers_modes.yml
 
 concurrency:
   group: ${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}
@@ -14,15 +14,18 @@ on:
     paths:
       # This workflow should run when
       # 1) its own workflow configuration file or a referenced action was changed
-      - '.github/workflows/build_servers_gcc.yml'
+      - '.github/workflows/always_build_servers_modes.yml'
       - '.github/actions/build-linux/**'
+      - '.github/actions/setup-database/**'
       - '.github/actions/setup-dependencies/**'
       # 2) a source code file in the src directory was changed
       - 'src/**'
       # 3) a source code file in the 3rdparty directory was changed
       - '3rdparty/**'
-      # 4) a CMake related file was changed
-      - '**/CMakeLists.txt'
+      # 4) a CI related file was changed
+      - 'tools/ci/**'
+      # 5) a SQL script file in the sql-files directory was changed
+      - 'sql-files/**'
 
 jobs:
   build:
@@ -35,8 +38,8 @@ jobs:
           # The ubuntu-latest label currently points to ubuntu-26.04.
           # Available: ubuntu-24.04, ubuntu-26.04
           os: [ubuntu-24.04]
-          # Older versions of GCC are not available via unaltered aptitude repo lists.
-          gcc: ['9', '10', '11', '12', '13', '14']
+          # We run build checks for both Renewal and PRE-Renewal
+          mode: ['PRE','RE']
 
     steps:
       - uses: actions/checkout@v4
@@ -47,12 +50,20 @@ jobs:
           compiler: gcc
           version: ${{ matrix.gcc }}
 
+      - name: Setup Database
+        uses: ./.github/actions/setup-database
+
       - name: Build rAthena
         uses: ./.github/actions/build-linux
-        env:
-          CC: gcc-${{ matrix.gcc }}
-          CXX: g++-${{ matrix.gcc }}
         with:
-          # -Werror: to treat all warnings as errors
-          # -Wno-error=builtin-declaration-mismatch: otherwise ./configure checks fail
-          cxxflags: '-Werror -Wno-error=builtin-declaration-mismatch'
+          prere: ${{ matrix.mode == 'PRE' && 'yes' || 'no' }}
+          make_targets: 'all'
+
+      - name: Run Once - login-server
+        run: ./login-server --run-once
+
+      - name: Run Once - char-server
+        run: ./char-server --run-once
+
+      - name: Run Once - map-server
+        run: ./map-server --run-once
