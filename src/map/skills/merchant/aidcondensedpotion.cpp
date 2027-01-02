@@ -98,9 +98,10 @@ void SkillAidCondensedPotion::castendPos2(block_list* src, int32 x, int32 y, uin
 
 		if(potion_hp > 0 || potion_sp > 0) {
 			i_lv = skill_get_splash(getSkillId(), skill_lv);
+			// Only heals players. BCT_GUILD contains BCT_SAMEGUILD, which leaves out allied guilds
 			map_foreachinallarea(skill_area_sub,
-				src->m,x-i_lv,y-i_lv,x+i_lv,y+i_lv,BL_CHAR,
-				src,getSkillId(),skill_lv,tick,flag|BCT_PARTY|BCT_GUILD|1,
+				src->m, x - i_lv, y - i_lv, x + i_lv, y + i_lv, BL_PC,
+				src, getSkillId(), skill_lv, tick, flag | BCT_PARTY | BCT_GUILDALLY | 1,
 				skill_castend_nodamage_id);
 		}
 	} else {
