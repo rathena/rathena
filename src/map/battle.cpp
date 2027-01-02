@@ -3222,6 +3222,20 @@ static std::bitset<NK_MAX> battle_skill_get_damage_properties(uint16 skill_id, i
 		return skill_db.find(skill_id)->nk;
 }
 
+#ifdef RENEWAL
+/**
+ * Checks if a monster is using a skill that deals damage with both its ATK and MATK.
+ * DEF and MDEF are subtracted from this damage as flat values.
+ * @param src: Attacker
+ * @param skill_id: Skill used
+ * @return true if the damage uses ATK and MATK, false otherwise
+ */
+static bool battle_is_mob_atk_matk_skill(const block_list& src, uint16 skill_id)
+{
+	return src.type == BL_MOB && (skill_id == AM_ACIDTERROR || skill_id == AM_DEMONSTRATION);
+}
+#endif
+
 /*=============================
  * Checks if attack is hitting
  *-----------------------------
@@ -4847,7 +4861,11 @@ static void battle_calc_defense_reduction( Damage* wd, block_list* src, block_li
 #ifdef RENEWAL
 	std::bitset<NK_MAX> nk = battle_skill_get_damage_properties(skill_id, wd->miscflag);
 
-	if (nk[NK_SIMPLEDEFENSE]) {
+	if (battle_is_mob_atk_matk_skill(*src, skill_id)) {
+		// Defense reduction by flat value of both DEF and MDEF.
+		wd->damage -= def1 + vit_def + tstatus->mdef + tstatus->mdef2;
+	}
+	else if (nk[NK_SIMPLEDEFENSE]) {
 		// Defense reduction by flat value.
 		// This completely bypasses the normal RE DEF Reduction formula.
 		wd->damage -= (def1 + vit_def);
@@ -5566,6 +5584,10 @@ static struct Damage battle_calc_weapon_attack(block_list *src, block_list *targ
 				ATK_ADDRATE(wd.damage, wd.damage2, sd->bonus.long_attack_atk_rate);
 		}
 
+		// The skill ratio applies to both ATK and MATK
+		if (battle_is_mob_atk_matk_skill(*src, skill_id))
+			wd.damage += rnd_value<int32>(sstatus->matk_min, sstatus->matk_max);
+
 		// Skill ratio
 		ATK_RATE(wd.damage, wd.damage2, battle_calc_attack_skill_ratio(&wd, src, target, skill_id, skill_lv));
 
@@ -5582,7 +5604,7 @@ static struct Damage battle_calc_weapon_attack(block_list *src, block_list *targ
 
 		// Res reduces physical damage by a percentage and is calculated before DEF and other reductions.
 		// All skills that use the simple defense formula (damage substracted by DEF+DEF2) ignore Res
-		if ((wd.damage + wd.damage2) && tstatus->res > 0 && !nk[NK_SIMPLEDEFENSE]) {
+		if ((wd.damage + wd.damage2) && tstatus->res > 0 && !nk[NK_SIMPLEDEFENSE] && !battle_is_mob_atk_matk_skill(*src, skill_id)) {
 			// (Res flat reduction is already applied)
 			int16 res = tstatus->res;
 
