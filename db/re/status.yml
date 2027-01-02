@@ -64,6 +64,7 @@ Body:
       StopCasting: true
       RemoveOnDamaged: true
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Power_Of_Gaia: true
@@ -90,6 +91,7 @@ Body:
       BossResist: true
       StopAttacking: true
     Fail:
+      Kings_Grace: true
       Whiteimprison: true
       Freeze: true
       Stun: true
@@ -116,6 +118,7 @@ Body:
       StopCasting: true
       RemoveOnDamaged: true
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Warmer: true
@@ -143,6 +146,7 @@ Body:
       StopAttacking: true
       StopCasting: true
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Gvg_Stun: true
@@ -162,6 +166,7 @@ Body:
       StopCasting: true
       RemoveOnDamaged: true
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Gvg_Sleep: true
@@ -181,6 +186,7 @@ Body:
       StopAttacking: true
       SpreadEffect: true
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Poison: true
@@ -200,6 +206,7 @@ Body:
       BossResist: true
       SpreadEffect: true
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Gvg_Curse: true
@@ -217,6 +224,7 @@ Body:
       StopCasting: true
       SpreadEffect: true
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Gvg_Silence: true
@@ -232,6 +240,7 @@ Body:
       StopWalking: true
       SpreadEffect: true
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Protection: true
@@ -249,6 +258,7 @@ Body:
       BossResist: true
       SpreadEffect: true
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Fear: true
@@ -270,6 +280,7 @@ Body:
       SpreadEffect: true
       RemoveOnHermode: true
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Protection: true
@@ -285,6 +296,7 @@ Body:
       SendOption: true
       BossResist: true
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
   - Status: Provoke
@@ -681,6 +693,7 @@ Body:
       Debuff: true
       SpreadEffect: true
     Fail:
+      Kings_Grace: true
       Inspiration: true
   - Status: Weight50
     Icon: EFST_WEIGHTOVER50
@@ -3116,6 +3129,7 @@ Body:
       StopWalking: true
       Debuff: true
     Fail:
+      Kings_Grace: true
       Inspiration: true
     EndOnStart:
       Blind: true
@@ -3134,6 +3148,7 @@ Body:
       SpreadEffect: true
     MinDuration: 10000
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Whiteimprison: true
@@ -3156,6 +3171,7 @@ Body:
       SpreadEffect: true
     MinDuration: 10000
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Warmer: true
@@ -4004,6 +4020,7 @@ Body:
       SetStand: true
       Debuff: true
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Warmer: true
@@ -4192,6 +4209,7 @@ Body:
       Debuff: true
     MinDuration: 5000
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Deepsleep: true
@@ -4575,6 +4593,7 @@ Body:
       NoBanishingBuster: true
       Debuff: true
     Fail:
+      Kings_Grace: true
       Refresh: true
       Inspiration: true
       Mandragora: true
