@@ -18,6 +18,7 @@ on:
       # This workflow should run when
       # 1) its own workflow configuration file or a referenced action was changed
       - '.github/workflows/npc_db_validation.yml'
+      - '.github/actions/setup-database/**'
       - '.github/actions/setup-dependencies/**'
       # 2) a CI related file was changed
       - 'tools/ci/**'
@@ -57,9 +58,6 @@ jobs:
 
       - name: Setup Dependencies
         uses: ./.github/actions/setup-dependencies
-          
-      - name: Start MySQL
-        run: sudo systemctl start mysql.service
 
       - name: Command - configure
         env:
@@ -83,8 +81,8 @@ jobs:
       - name: Run Once - yaml2sql
         run: ./yaml2sql
 
-      - name: Setup Database and import table data
-        run: ./tools/ci/sql.sh
+      - name: Setup Database
+        uses: ./.github/actions/setup-database
 
       - name: Command - make map
         run: make map
