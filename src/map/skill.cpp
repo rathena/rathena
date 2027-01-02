@@ -9801,7 +9801,7 @@ struct s_skill_condition skill_get_requirement(map_session_data* sd, uint16 skil
 
 	if( sc ) {
 		if( sc->getSCE(SC__LAZINESS) )
-			req.sp += req.sp + sc->getSCE(SC__LAZINESS)->val1 * 10;
+			req.sp += sc->getSCE(SC__LAZINESS)->val1 * 10;
 		if( sc->getSCE(SC_RECOGNIZEDSPELL) )
 			req.sp += req.sp / 4;
 		if( sc->getSCE(SC_OFFERTORIUM))
