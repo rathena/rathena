@@ -15,6 +15,7 @@ on:
       # This workflow should run when
       # 1) its own workflow configuration file or a referenced action was changed
       - '.github/workflows/build_servers_gcc.yml'
+      - '.github/actions/build-linux/**'
       - '.github/actions/setup-dependencies/**'
       # 2) a source code file in the src directory was changed
       - 'src/**'
@@ -46,15 +47,12 @@ jobs:
           compiler: gcc
           version: ${{ matrix.gcc }}
 
-      - name: Command - configure
+      - name: Build rAthena
+        uses: ./.github/actions/build-linux
         env:
-            CONFIGURE_FLAGS: 'CC=gcc-${{ matrix.gcc }} CXX=g++-${{ matrix.gcc }}'
-        # -Werror: to treat all warnings as errors
-        # -Wno-error=builtin-declaration-mismatch: otherwise ./configure checks fail
-        run: ./configure $CONFIGURE_FLAGS --enable-buildbot=yes CXXFLAGS='-Werror -Wno-error=builtin-declaration-mismatch'
-      
-      - name: Command - make clean
-        run: make clean
-
-      - name: Command - make all
-        run: make all
+          CC: gcc-${{ matrix.gcc }}
+          CXX: g++-${{ matrix.gcc }}
+        with:
+          # -Werror: to treat all warnings as errors
+          # -Wno-error=builtin-declaration-mismatch: otherwise ./configure checks fail
+          cxxflags: '-Werror -Wno-error=builtin-declaration-mismatch'
