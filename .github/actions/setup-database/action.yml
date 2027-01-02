@@ -1,0 +1,13 @@
+name: Setup Database
+description: Start MySQL and import rAthena database tables
+
+runs:
+  using: composite
+  steps:
+    - name: Start MySQL
+      shell: bash
+      run: sudo systemctl start mysql.service
+
+    - name: Import database tables
+      shell: bash
+      run: ./tools/ci/sql.sh

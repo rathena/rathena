@@ -15,6 +15,7 @@ on:
       # This workflow should run when
       # 1) its own workflow configuration file or a referenced action was changed
       - '.github/workflows/build_servers_vip.yml'
+      - '.github/actions/setup-database/**'
       - '.github/actions/setup-dependencies/**'
       # 2) a source code file in the src directory was changed
       - 'src/**'
@@ -55,11 +56,8 @@ jobs:
       - name: Setup Dependencies
         uses: ./.github/actions/setup-dependencies
 
-      - name: Start MySQL
-        run: sudo systemctl start mysql.service
-
-      - name: Setup Database and import table data
-        run: ./tools/ci/sql.sh
+      - name: Setup Database
+        uses: ./.github/actions/setup-database
 
       - name: Command - configure
         env:
