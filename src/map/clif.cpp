@@ -7241,16 +7241,18 @@ void clif_item_repaireffect( const map_session_data& sd, int32 idx, bool failure
 
 
 /// Displays a message, that an equipment got damaged.
+/// Party members on the same map are told whose equipment it was.
 /// 02bb <equip location>.W <account id>.L (ZC_EQUIPITEM_DAMAGED)
 void clif_item_damaged( const map_session_data& sd, uint16 position ){
+#if PACKETVER >= 20070622
 	PACKET_ZC_EQUIPITEM_DAMAGED packet{};
 
 	packet.packetType = HEADER_ZC_EQUIPITEM_DAMAGED;
 	packet.equipLocation = position;
 	packet.GID = sd.id;
 
-	// TODO: the packet seems to be sent to other people as well, probably party and/or guild.
-	clif_send( &packet, sizeof( packet ), &sd, SELF );
+	clif_send( &packet, sizeof( packet ), &sd, ( sd.status.party_id > 0 ) ? PARTY_SAMEMAP : SELF );
+#endif
 }
 
 
