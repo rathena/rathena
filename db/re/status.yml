@@ -677,7 +677,6 @@ Body:
     Flags:
       NoDispell: true
       NoBanishingBuster: true
-      NoClearance: true
       Debuff: true
       SpreadEffect: true
     Fail:
@@ -1064,6 +1063,7 @@ Body:
     Flags:
       MobLoseTarget: true
       NoClearbuff: true
+      NoDispell: true
       NoSave: true
       NoClearance: true
       RemoveOnChangeMap: true
@@ -3215,6 +3215,7 @@ Body:
       NoClearbuff: true
       NoDispell: true
       NoBanishingBuster: true
+      NoClearance: true
   - Status: Stonehardskin
     Icon: EFST_STONEHARDSKIN
     DurationLookup: RK_STONEHARDSKIN
@@ -3236,6 +3237,7 @@ Body:
       NoClearbuff: true
       NoDispell: true
       NoBanishingBuster: true
+      NoClearance: true
   - Status: Stormblast
     DurationLookup: RK_VITALITYACTIVATION
     Flags:
@@ -3625,7 +3627,6 @@ Body:
       DisplayPc: true
       NoDispell: true
       NoBanishingBuster: true
-      NoClearance: true
       SendVal2: true
   - Status: Poisoningweapon
     Icon: EFST_POISONINGWEAPON
