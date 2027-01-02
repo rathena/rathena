@@ -41232,7 +41232,7 @@ Body:
          bonus bHit,20;
          bonus bLongAtkRate,(5+.@r);
          if (.@r >= 10) {
-            bonus2 bSkillAtk,"RL_R_TRIP",15;
+            bonus2 bSkillAtk,"RL_R_TRIP",10;
          }
       }
   - Id: 27308
