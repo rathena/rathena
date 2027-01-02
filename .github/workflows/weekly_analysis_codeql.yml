@@ -1,5 +1,5 @@
-name: Analyse servers with CodeQL
-# analysis_codeql.yml
+name: Weekly - Analyse servers with CodeQL
+# weekly_analysis_codeql.yml
 
 concurrency:
   group: ${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}
@@ -14,7 +14,7 @@ on:
     paths:
       # This workflow should run when
       # 1) its own workflow configuration file or a referenced action was changed
-      - '.github/workflows/analysis_codeql.yml'
+      - '.github/workflows/weekly_analysis_codeql.yml'
       - '.github/actions/build-linux/**'
       - '.github/actions/setup-dependencies/**'
       # 2) a source code file in the src directory was changed
