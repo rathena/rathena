@@ -65,6 +65,22 @@
 #           Materials:         Items required for this enchant upgrade (Default: null)
 #             - Material       Item name of the required item.
 #               Amount         Amount of the required item. (Default: 1)
+#       RandomUpgrades:        Available random enchant upgrades for this slot. (Default: null)
+#         - Enchant            Item name of the enchant item available for upgrade.
+#           Price              Price required for this enchant upgrade. (Default: 0)
+#           Materials:         Items required for this enchant upgrade. (Default: null)
+#             - Material       Item name of the required item.
+#               Amount         Amount of the required item. (Default: 1)
+#           Items:             Possible results of this enchant upgrade.
+#             - Item           Item name of the enchant it can be upgraded to.
+#               Chance         Chance to get this specific enchant item. 0 removes it.
+#       PerfectUpgrades:       Available perfect enchant upgrades (100% chance + selectable) for this slot. (Default: null)
+#         - Enchant            Item name of the enchant item available for upgrade.
+#           Upgrade            Item name of the enchant it can be upgraded to.
+#           Price              Price required for this enchant upgrade. (Default: 0)
+#           Materials:         Items required for this enchant upgrade. (Default: null)
+#             - Material       Item name of the required item.
+#               Amount         Amount of the required item. (Default: 1)
 ###########################################################################
 
 Header:

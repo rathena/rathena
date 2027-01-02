@@ -3721,6 +3721,18 @@ struct s_item_enchant_upgrade{
 	std::unordered_map<t_itemid, uint16> materials;
 };
 
+struct s_item_enchant_random_upgrade{
+	t_itemid enchant_item_id;
+	uint32 zeny;
+	std::unordered_map<t_itemid, uint16> materials;
+	std::unordered_map<t_itemid, uint32> enchants;
+};
+
+struct s_item_enchant_perfect_upgrade{
+	t_itemid enchant_item_id;
+	std::unordered_map<t_itemid, std::shared_ptr<s_item_enchant_perfect>> enchants;
+};
+
 struct s_item_enchant_slot{
 	uint16 slot;
 	struct{
@@ -3736,6 +3748,12 @@ struct s_item_enchant_slot{
 	struct{
 		std::unordered_map<t_itemid, std::shared_ptr<s_item_enchant_upgrade>> enchants;
 	} upgrade;
+	struct{
+		std::unordered_map<t_itemid, std::shared_ptr<s_item_enchant_random_upgrade>> enchants;
+	} random_upgrade;
+	struct{
+		std::unordered_map<t_itemid, std::shared_ptr<s_item_enchant_perfect_upgrade>> enchants;
+	} perfect_upgrade;
 };
 
 struct s_item_enchant{
