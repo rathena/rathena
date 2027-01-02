@@ -7,9 +7,23 @@ concurrency:
 
 on:
   workflow_dispatch:
+  schedule:
+    # Scheduled for the first day of each month at 08:23 UTC.
+    - cron: '23 8 1 * *'
   push:
     branches:
       - master
+    paths:
+      # This workflow should run when
+      # 1) its own workflow configuration file or a referenced action was changed
+      - '.github/workflows/monthly_build_servers_vip.yml'
+      - '.github/actions/build-linux/**'
+      - '.github/actions/setup-database/**'
+      - '.github/actions/setup-dependencies/**'
+      # 2) a CI related file was changed
+      - 'tools/ci/**'
+      # 3) a SQL script file in the sql-files directory was changed
+      - 'sql-files/**'
   pull_request:
     paths:
       # This workflow should run when
@@ -18,22 +32,16 @@ on:
       - '.github/actions/build-linux/**'
       - '.github/actions/setup-database/**'
       - '.github/actions/setup-dependencies/**'
-      # 2) a source code file in the src directory was changed
-      - 'src/**'
-      # 3) a source code file in the 3rdparty directory was changed
-      - '3rdparty/**'
-      # 4) a CI related file was changed
+      # 2) a CI related file was changed
       - 'tools/ci/**'
-      # 5) a SQL script file in the sql-files directory was changed
+      # 3) a SQL script file in the sql-files directory was changed
       - 'sql-files/**'
 
 jobs:
   build:
-    # Github Actions checks for '[ci skip]', '[skip ci]', '[no ci]', '[skip actions]', or '[actions skip]' but not a hyphenated version.
-    # It's a catch-all incase a Pull Request has been opened and someone is on auto-pilot.
-    if: "!contains(github.event.head_commit.message, 'ci-skip')"
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
           # The ubuntu-latest label currently points to ubuntu-26.04.
           # Available: ubuntu-24.04, ubuntu-26.04
