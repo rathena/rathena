@@ -3163,7 +3163,7 @@ int32 unit_calc_pos(block_list *bl, int32 tx, int32 ty, uint8 dir)
 			}
 
 			if( i == 12 ) {
-				x = tx; y = tx; // Exactly Master Position
+				x = tx; y = ty; // Exactly Master Position
 
 				if( !unit_can_reach_pos(bl, x, y, 0) )
 					return 1;
