@@ -675,14 +675,6 @@ int64 battle_attr_fix(block_list *src, block_list *target, int64 damage,int32 at
 #endif
 				status_change_end(target, SC_MAGNETICFIELD); //freed if received earth dmg
 				break;
-			case ELE_NEUTRAL:
-				if (tsc->getSCE(SC_ANTI_M_BLAST))
-#ifdef RENEWAL
-					ratio += tsc->getSCE(SC_ANTI_M_BLAST)->val2;
-#else
-					damage += (int64)(damage * tsc->getSCE(SC_ANTI_M_BLAST)->val2 / 100);
-#endif
-				break;
 			case ELE_DARK:
 				if (tsc->getSCE(SC_SOULCURSE)) {
 					if (status_get_class_(target) == CLASS_BOSS)
@@ -748,6 +740,36 @@ static int32 battle_calc_cardfix_debuff( status_change& tsc, int32 rh_ele ){
 			break;
 	}
 	return ele_fix;
+}
+
+/**
+ * Calculates the resistance of a player against the race of the attacker
+ * @param tsd: Target
+ * @param tsc: Status changes of the target
+ * @param race: Race of the attacker
+ * @param flag: Battle flag of the attack
+ * @param is_player: Whether the attacker is a player
+ * @return Resistance in percent
+ */
+static int32 battle_calc_race_resist(const map_session_data& tsd, const status_change* tsc, uint8 race, int32 flag, bool is_player)
+{
+	int32 resist = tsd.indexed_bonus.subrace[race] + tsd.indexed_bonus.subrace[RC_ALL];
+
+	for (const auto &it : tsd.subrace3) {
+		if (it.race != RC_ALL && it.race != race)
+			continue;
+		if (!(((it.flag)&flag)&BF_WEAPONMASK &&
+			((it.flag)&flag)&BF_RANGEMASK &&
+			((it.flag)&flag)&BF_SKILLMASK))
+			continue;
+		resist += it.rate;
+	}
+
+	// Only lowers a resistance that the target already has
+	if (is_player && resist > 0 && tsc != nullptr && tsc->hasSCE(SC_ANTI_M_BLAST))
+		resist = resist * (100 - tsc->getSCE(SC_ANTI_M_BLAST)->val2) / 100;
+
+	return resist;
 }
 
 /**
@@ -901,17 +923,7 @@ int32 battle_calc_cardfix(int32 attack_type, block_list *src, block_list *target
 				for (const auto &raceit : s_race2)
 					race_fix += tsd->indexed_bonus.subrace2[raceit];
 				cardfix = cardfix * (100 - race_fix) / 100;
-				race_fix = tsd->indexed_bonus.subrace[sstatus->race] + tsd->indexed_bonus.subrace[RC_ALL];
-				for (const auto &it : tsd->subrace3) {
-					if (it.race != RC_ALL && it.race != sstatus->race)
-						continue;
-					if (!(((it.flag)&flag)&BF_WEAPONMASK &&
-						((it.flag)&flag)&BF_RANGEMASK &&
-						((it.flag)&flag)&BF_SKILLMASK))
-						continue;
-					race_fix += it.rate;
-				}
-				cardfix = cardfix * (100 - race_fix) / 100;
+				cardfix = cardfix * (100 - battle_calc_race_resist(*tsd, tsc, sstatus->race, flag, sd != nullptr)) / 100;
 				cardfix = cardfix * (100 - tsd->indexed_bonus.subclass[sstatus->class_] - tsd->indexed_bonus.subclass[CLASS_ALL]) / 100;
 
 				for (const auto &it : tsd->add_mdef) {
@@ -1126,17 +1138,7 @@ int32 battle_calc_cardfix(int32 attack_type, block_list *src, block_list *target
 				for (const auto &raceit : s_race2)
 					race_fix += tsd->indexed_bonus.subrace2[raceit];
 				cardfix = cardfix * (100 - race_fix) / 100;
-				race_fix = tsd->indexed_bonus.subrace[sstatus->race] + tsd->indexed_bonus.subrace[RC_ALL];
-				for (const auto &it : tsd->subrace3) {
-					if (it.race != RC_ALL && it.race != sstatus->race)
-						continue;
-					if (!(((it.flag)&flag)&BF_WEAPONMASK &&
-						((it.flag)&flag)&BF_RANGEMASK &&
-						((it.flag)&flag)&BF_SKILLMASK))
-						continue;
-					race_fix += it.rate;
-				}
-				cardfix = cardfix * (100 - race_fix) / 100;
+				cardfix = cardfix * (100 - battle_calc_race_resist(*tsd, tsc, sstatus->race, flag, sd != nullptr)) / 100;
 				cardfix = cardfix * (100 - tsd->indexed_bonus.subclass[sstatus->class_] - tsd->indexed_bonus.subclass[CLASS_ALL]) / 100;
 				for (const auto &it : tsd->add_def) {
 					if (it.id == s_class) {
@@ -1179,19 +1181,9 @@ int32 battle_calc_cardfix(int32 attack_type, block_list *src, block_list *target
 						ele_fix += tsd->indexed_bonus.subdefele[s_defele] + tsd->indexed_bonus.subdefele[ELE_ALL];
 					cardfix = cardfix * (100 - ele_fix) / 100;
 				}
-				int32 race_fix = tsd->indexed_bonus.subrace[sstatus->race] + tsd->indexed_bonus.subrace[RC_ALL];
-				for (const auto &it : tsd->subrace3) {
-					if (it.race != RC_ALL && it.race != sstatus->race)
-						continue;
-					if (!(((it.flag)&flag)&BF_WEAPONMASK &&
-						((it.flag)&flag)&BF_RANGEMASK &&
-						((it.flag)&flag)&BF_SKILLMASK))
-						continue;
-					race_fix += it.rate;
-				}
-				cardfix = cardfix * (100 - race_fix) / 100;
+				cardfix = cardfix * (100 - battle_calc_race_resist(*tsd, tsc, sstatus->race, flag, sd != nullptr)) / 100;
 				cardfix = cardfix * (100 - tsd->indexed_bonus.subsize[sstatus->size] - tsd->indexed_bonus.subsize[SZ_ALL]) / 100;
-				race_fix = 0;
+				int32 race_fix = 0;
 				for (const auto &raceit : s_race2)
 					race_fix += tsd->indexed_bonus.subrace2[raceit];
 				cardfix = cardfix * (100 - race_fix) / 100;

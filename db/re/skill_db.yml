@@ -30107,6 +30107,9 @@ Body:
           Amount: 96
       Weapon:
         Rifle: true
+      Ammo:
+        Bullet: true
+      AmmoAmount: 1
     Status: Anti_M_Blast
   - Id: 2570
     Name: RL_SLUGSHOT

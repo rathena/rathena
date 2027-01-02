@@ -2460,7 +2460,7 @@ SC_C_MARKER	(EFST_C_MARKER)
 	val3: -FLEE (10)
 
 SC_ANTI_M_BLAST	(EFST_ANTI_M_BLAST)
-	desc: (Rebellion) Anti-Material effect, reduce resistance of Neutral attack
+	desc: (Rebellion) Anti-Material effect, lowers the existing race resistance against attacks from players
 	val1: SkillLv
 	val2: Reduction ratio (10 * val1)
 

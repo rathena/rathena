@@ -12616,7 +12616,7 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 				val2 = sd->spiritball_old;
 			break;
 		case SC_ANTI_M_BLAST:
-			val2 = val1 * 10;
+			val2 = val1 * 10; // % of the resistance against players that is lost
 			break;
 		case SC_CATNIPPOWDER:
 			val2 = -50; // WATK%, MATK%
