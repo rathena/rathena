@@ -71,7 +71,7 @@ function	script	F_GldManager	{
 					return;
 				}
 				set Zeny,Zeny-10000;
-				enablenpc "Kafra Staff#"+getarg(4);
+				enablenpc "Kafra Service#"+getarg(4);
 				SetCastleData .@map_name$,9,1;
 				mes "You have created a contract with the Kafra Staff Company.";
 				next;
@@ -104,7 +104,7 @@ function	script	F_GldManager	{
 					mes "[ Kafra Staff ]";
 					mes "It's unfortunate that I won't be able to serve your guild anymore....";
 					next;
-					disablenpc "Kafra Staff#"+getarg(4);
+					disablenpc "Kafra Service#"+getarg(4);
 					SetCastleData .@map_name$,9,0;
 					cutin "kafra_01",255;
 					mes "[ "+ .@npc_name$ +" ]";

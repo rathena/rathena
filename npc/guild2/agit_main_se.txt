@@ -49,8 +49,11 @@ OnRecvCastle2:
 OnAgitStart2:
 	if (strnpcinfo(2) == "template") end;
 	if (agitcheck2()) {
-		maprespawnguildid strnpcinfo(2),getcastledata(strnpcinfo(2),CD_GUILD_ID),2;
-		gvgon strnpcinfo(2);
+		// GvG is not turned on in castles without an owner.
+		if (getcastledata(strnpcinfo(2),CD_GUILD_ID)) {
+			maprespawnguildid strnpcinfo(2),getcastledata(strnpcinfo(2),CD_GUILD_ID),2;
+			gvgon strnpcinfo(2);
+		}
 		donpcevent strnpcinfo(0)+"::OnStart";
 	}
 	else for(set .@i,0; .@i<4; set .@i,.@i+1)
@@ -70,13 +73,25 @@ OnAgitEnd2:
 
 OnGuildBreak:
 	if (strnpcinfo(2) == "template") end;
-	killmonster strnpcinfo(2),"gard1#"+strnpcinfo(2)+"::OnGuardianDied";
-	killmonster strnpcinfo(2),"gard2#"+strnpcinfo(2)+"::OnGuardianDied";
+	// Remove the guardians and stop their timers.
+	donpcevent strnpcinfo(0)+"::OnReset";
 	disablenpc "Kafra Employee#"+substr(strnpcinfo(2),0,1)+substr(strnpcinfo(2),8,9);
 	setcastledata strnpcinfo(2),CD_GUILD_ID,0;
+	// Respawn everyone in the castle.
+	maprespawnguildid strnpcinfo(2),0,3;
+	// Lower castle Economy and Defense, and clear castle's data.
+	setcastledata strnpcinfo(2),CD_CURRENT_ECONOMY,max(getcastledata(strnpcinfo(2),CD_CURRENT_ECONOMY) - 5, 1);
+	setcastledata strnpcinfo(2),CD_CURRENT_DEFENSE,max(getcastledata(strnpcinfo(2),CD_CURRENT_DEFENSE) - 5, 1);
+	for (.@i = CD_INVESTED_ECONOMY; .@i < CD_ENABLED_GUARDIAN00; .@i++)
+		setcastledata strnpcinfo(2),.@i,0;
+	// Replace the Emperium, it could still belong to the disbanded guild.
+	// No monsters are spawned here, or guilds could disband on purpose to hunt them.
+	killmonster strnpcinfo(2),"Steward#"+substr(strnpcinfo(2),0,1)+substr(strnpcinfo(2),8,9)+"::OnStartArena";
+	donpcevent strnpcinfo(0)+"::OnEmpSpawn";
+	// Skip the announcement if the castle was conquered in the meantime.
 	sleep 7000;
+	if (getcastledata(strnpcinfo(2),CD_GUILD_ID)) end;
 	announce "Guild Base ["+getcastlename(strnpcinfo(2))+"] has been abandoned.",0;
-	donpcevent strnpcinfo(0)+"::OnRecvCastle2";
 	end;
 
 OnStart:
@@ -614,6 +629,9 @@ OnStartArena:
 	setcastledata strnpcinfo(4),CD_CURRENT_DEFENSE,.@Defence;
 	// Set new owner
 	setcastledata strnpcinfo(4),CD_GUILD_ID,.@GID;
+	// Turn GvG on now if the castle had no owner.
+	if (agitcheck2())
+		gvgon strnpcinfo(4);
 	// Clear castle's data.
 	for(set .@i,CD_INVESTED_ECONOMY; .@i<CD_ENABLED_GUARDIAN00; set .@i,.@i+1)
 		setcastledata strnpcinfo(4),.@i,0;

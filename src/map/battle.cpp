@@ -8024,8 +8024,8 @@ int32 battle_check_target( const block_list* src, const block_list* target, int3
 		{
 			const mob_data* md = static_cast<const mob_data*>(t_bl);
 
-			if( md->guardian_data && md->guardian_data->guild_id && !mapdata_flag_gvg(mapdata) )
-				return 0; // Disable guardians/emperiums owned by Guilds on non-woe times.
+			if (md->guardian_data && (md->guardian_data->guild_id || md->db->status.class_ == CLASS_GUARDIAN) && !mapdata_flag_gvg(mapdata))
+				return 0; // Disable guardians, and emperiums owned by Guilds, on non-woe times.
 			break;
 		}
 		default: break; //other type doesn't have slave yet
@@ -8098,8 +8098,8 @@ int32 battle_check_target( const block_list* src, const block_list* target, int3
 		case BL_MOB:
 		{
 			const mob_data* md = static_cast<const mob_data*>(s_bl);
-			if( md->guardian_data && md->guardian_data->guild_id && !mapdata_flag_gvg(mapdata) )
-				return 0; // Disable guardians/emperium owned by Guilds on non-woe times.
+			if (md->guardian_data && (md->guardian_data->guild_id || md->db->status.class_ == CLASS_GUARDIAN) && !mapdata_flag_gvg(mapdata))
+				return 0; // Disable guardians, and emperiums owned by Guilds, on non-woe times.
 
 			if( !md->special_state.ai )
 			{ //Normal mobs

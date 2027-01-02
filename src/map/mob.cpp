@@ -886,9 +886,7 @@ int32 mob_spawn_guardian(const char* mapname, int16 x, int16 y, const char* mobn
 		ShowError("mob_spawn_guardian: No castle set at map %s\n", mapname);
 		return 0;
 	}
-	if (!gc->guild_id)
-		ShowWarning("mob_spawn_guardian: Spawning guardian %d on a castle with no guild (castle map %s)\n", mob_id, mapname);
-	else
+	if (gc->guild_id)
 		g = guild_search(gc->guild_id);
 
 	if( has_index && gc->guardian[guardian].id )
@@ -2955,7 +2953,8 @@ int32 mob_dead(mob_data *md, block_list *src, int32 type)
 		first_sd = sd;
 	}
 
-	if( md->guardian_data && md->guardian_data->number >= 0 && md->guardian_data->number < MAX_GUARDIANS )
+	// Guardians that are removed by a script stay available
+	if (md->guardian_data && md->guardian_data->number >= 0 && md->guardian_data->number < MAX_GUARDIANS && !md->state.npc_killmonster)
 		guild_castledatasave(md->guardian_data->castle->castle_id, CD_ENABLED_GUARDIAN00 + md->guardian_data->number,0);
 
 	if( src ) { // Use Dead skill only if not killed by Script or Command
@@ -3687,17 +3686,11 @@ int32 mob_guardian_guildchange(mob_data *md)
 		return 0;
 
 	if (md->guardian_data->castle->guild_id == 0)
-	{	//Castle with no owner? Delete the guardians.
-		if (md->mob_id == MOBID_EMPERIUM)
-		{	//But don't delete the emperium, just clear it's guild-data
-			md->guardian_data->guild_id = 0;
-			md->guardian_data->emblem_id = 0;
-			md->guardian_data->guild_name[0] = '\0';
-		} else {
-			if (md->guardian_data->number >= 0 && md->guardian_data->number < MAX_GUARDIANS && md->guardian_data->castle->guardian[md->guardian_data->number].visible)
-				guild_castledatasave(md->guardian_data->castle->castle_id, CD_ENABLED_GUARDIAN00 + md->guardian_data->number, 0);
-			unit_free(md,CLR_OUTSIGHT); //Remove guardian.
-		}
+	{	//Castle with no owner? Clear the guild data.
+		md->guardian_data->guild_id = 0;
+		md->guardian_data->emblem_id = 0;
+		md->guardian_data->guardup_lv = 0;
+		md->guardian_data->guild_name[0] = '\0';
 		return 0;
 	}
 

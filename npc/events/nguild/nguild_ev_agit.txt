@@ -23,24 +23,44 @@ function	script	F_AgitStart	{
 	set .@empx, getarg(2);
 	set .@empy, getarg(3);
 
-	MapRespawnGuildID .@map$,GetCastleData(.@map$,1),2;
-	monster .@map$,.@empx,.@empy,"Emperium",1288,1,"Agit_"+.@castle$+"::OnAgitBreak";
-	GvgOn .@map$;
-	if (GetCastleData(.@map$,1) != 0) return;
-	end;
+	// GvG is not turned on in castles without an owner.
+	if (GetCastleData(.@map$,CD_GUILD_ID)) {
+		MapRespawnGuildID .@map$,GetCastleData(.@map$,CD_GUILD_ID),2;
+		GvgOn .@map$;
+	}
+	if (!mobcount(.@map$,"Agit_"+.@castle$+"::OnAgitBreak"))
+		monster .@map$,.@empx,.@empy,"Emperium",1288,1,"Agit_"+.@castle$+"::OnAgitBreak";
+	return;
 }
 
 // Function for OnGuildBreak ======================================
 function	script	F_GuildBreak	{
-	set .@map$, getarg(0);
-	set .@castle$, getarg(1);
+	.@map$ = getarg(0);
+	.@castle$ = getarg(1);
+	.@empx = getarg(2);
+	.@empy = getarg(3);
 
-	killmonsterall .@map$;
-
+	// Disable the Kafra, set owner to 0, and respawn everyone in the castle.
+	disablenpc "Kafra Service#"+.@castle$;
+	SetCastleData .@map$,CD_GUILD_ID,0;
+	MapRespawnGuildID .@map$,0,3;
+	// Lower Economy and Defense, and reset Invest information.
+	SetCastleData .@map$,CD_CURRENT_ECONOMY,max(GetCastleData(.@map$,CD_CURRENT_ECONOMY) - 5, 1);
+	SetCastleData .@map$,CD_CURRENT_DEFENSE,max(GetCastleData(.@map$,CD_CURRENT_DEFENSE) - 5, 1);
+	for (.@i = CD_INVESTED_ECONOMY; .@i <= CD_ENABLED_KAFRA; .@i++)
+		SetCastleData .@map$,.@i,0;
+	// Respawn all guardians. They stay with the next owner.
+	killmonster .@map$,"Guardian_"+.@castle$+"::OnGuardianDied";
+	for (.@i = CD_ENABLED_GUARDIAN00; .@i < CD_MAX; .@i++)
+		SetCastleData .@map$,.@i,1;
+	donpcevent "Guardian_"+.@castle$+"::OnAgitInit";
+	// Replace the Emperium, it could still belong to the disbanded guild.
+	killmonster .@map$,"Agit_"+.@castle$+"::OnAgitBreak";
+	monster .@map$,.@empx,.@empy,"Emperium",1288,1,"Agit_"+.@castle$+"::OnAgitBreak";
+	// Skip the announcement if the castle was conquered in the meantime.
+	sleep 7000;
+	if (GetCastleData(.@map$,CD_GUILD_ID)) return;
 	Announce "Guild Base [" + GetCastleName(.@map$) + "] has been abandoned.",0;
-	disablenpc "Kafra Staff#"+.@castle$;
-
-	SetCastleData .@map$,0,0;
 	return;
 }
 
@@ -61,20 +81,18 @@ function	script	F_AgitBreak	{
 	SetCastleData .@map$, 3, .@Defence;
 
 	SetCastleData .@map$,1, .@GID;
+	// Turn GvG on now if the castle had no owner.
+	if (agitcheck())
+		GvgOn .@map$;
 	MapAnnounce .@map$,"The emperium has been destroyed.",bc_map,0x00CCFF;
 	Announce "The [" + GetCastleName(.@map$) + "] castle has been conquered by the [" + GetGuildName(.@GID) + "] guild.",bc_all;
 	donpcevent "::OnRecvCastle"+.@castle$;
 
-	disablenpc "Kafra Staff#"+.@castle$;
+	disablenpc "Kafra Service#"+.@castle$;
 
 	// remove investment data and kafra
 	for( set .@i, 4; .@i <= 9; set .@i, .@i+1 )
 		SetCastleData .@map$, .@i, 0;
-
-	// if the new guild doesn't have Guardian Research, erase guardians
-	if( getgdskilllv(.@GID,10002) == 0 )
-		for( set .@i, 10; .@i <= 17; set .@i, .@i+1 )
-			SetCastleData .@map$, .@i, 0;
 
 	return;
 }
@@ -110,11 +128,12 @@ OnAgitBreak:
 	goto OnAgitEliminate;
 	end;
 OnGuildBreak:
-	callfunc "F_GuildBreak","nguild_alde","N01";
+	callfunc "F_GuildBreak","nguild_alde","N01",216,24;
 	end;
 OnAgitEliminate:
 	MapRespawnGuildID "nguild_alde",GetCastleData("nguild_alde",1),6;
-	Monster "nguild_alde",216,24,"EMPERIUM",1288,1,"Agit_N01::OnAgitBreak";
+	if (agitcheck())
+		Monster "nguild_alde",216,24,"EMPERIUM",1288,1,"Agit_N01::OnAgitBreak";
 	end;
 OnAgitEnd:
 	callfunc "F_AgitEnd","nguild_alde","N01";
@@ -137,11 +156,12 @@ OnAgitBreak:
 	goto OnAgitEliminate;
 	end;
 OnGuildBreak:
-	callfunc "F_GuildBreak","nguild_gef","N02";
+	callfunc "F_GuildBreak","nguild_gef","N02",198,182;
 	end;
 OnAgitEliminate:
 	MapRespawnGuildID "nguild_gef",GetCastleData("nguild_gef",1),6;
-	Monster "nguild_gef",198,182,"EMPERIUM",1288,1,"Agit_N02::OnAgitBreak";
+	if (agitcheck())
+		Monster "nguild_gef",198,182,"EMPERIUM",1288,1,"Agit_N02::OnAgitBreak";
 	end;
 OnAgitEnd:
 	callfunc "F_AgitEnd","nguild_gef","N02";
@@ -164,11 +184,12 @@ OnAgitBreak:
 	goto OnAgitEliminate;
 	end;
 OnGuildBreak:
-	callfunc "F_GuildBreak","nguild_pay","N03";
+	callfunc "F_GuildBreak","nguild_pay","N03",139,139;
 	end;
 OnAgitEliminate:
 	MapRespawnGuildID "nguild_pay",GetCastleData("nguild_pay",1),6;
-	Monster "nguild_pay",139,139,"EMPERIUM",1288,1,"Agit_N03::OnAgitBreak";
+	if (agitcheck())
+		Monster "nguild_pay",139,139,"EMPERIUM",1288,1,"Agit_N03::OnAgitBreak";
 	end;
 OnAgitEnd:
 	callfunc "F_AgitEnd","nguild_pay","N03";
@@ -191,11 +212,12 @@ OnAgitBreak:
 	goto OnAgitEliminate;
 	end;
 OnGuildBreak:
-	callfunc "F_GuildBreak","nguild_prt","N04";
+	callfunc "F_GuildBreak","nguild_prt","N04",197,197;
 	end;
 OnAgitEliminate:
 	MapRespawnGuildID "nguild_prt",GetCastleData("nguild_prt",1),6;
-	Monster "nguild_prt",197,197,"EMPERIUM",1288,1,"Agit_N04::OnAgitBreak";
+	if (agitcheck())
+		Monster "nguild_prt",197,197,"EMPERIUM",1288,1,"Agit_N04::OnAgitBreak";
 	end;
 OnAgitEnd:
 	callfunc "F_AgitEnd","nguild_prt","N04";

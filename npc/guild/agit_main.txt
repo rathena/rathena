@@ -63,8 +63,11 @@
 // War of Emperium has started.
 OnAgitStart:
 	if (strnpcinfo(0) == "Gld_Agit_Manager") end;
-	MapRespawnGuildID strnpcinfo(2),GetCastleData(strnpcinfo(2),CD_GUILD_ID),6;
-	GvgOn strnpcinfo(2);
+	// GvG is not turned on in castles without an owner.
+	if (GetCastleData(strnpcinfo(2),CD_GUILD_ID)) {
+		MapRespawnGuildID strnpcinfo(2),GetCastleData(strnpcinfo(2),CD_GUILD_ID),6;
+		GvgOn strnpcinfo(2);
+	}
 
 // Spawn (fall through), or respawn the Emperium once it has been broken.
 OnStartArena:
@@ -119,6 +122,9 @@ OnAgitBreak:
 
 	// Set new Castle Occupant
 	SetCastleData strnpcinfo(2),CD_GUILD_ID, .@GID;
+	// Turn GvG on now if the castle had no owner.
+	if (agitcheck())
+		GvgOn strnpcinfo(2);
 
 	// Announce that the Emperium is destroyed, and respawn all but new castle-occupants.
 	mapannounce strnpcinfo(2),"The emperium has been destroyed.",bc_map|bc_woe,"0x00CCFF",FW_NORMAL,12;
@@ -129,12 +135,6 @@ OnAgitBreak:
 	disablenpc "Kafra Staff#"+strnpcinfo(2);
 	for( set .@i, CD_INVESTED_ECONOMY; .@i <= CD_ENABLED_KAFRA; set .@i, .@i+1 ) {
 		SetCastleData strnpcinfo(2), .@i, 0;
-	}
-	// Erase Guardian Database information if the new owners do not have Guardian Research.
-	if( getgdskilllv(.@GID,10002) == 0 ) {
-		for( set .@i, CD_ENABLED_GUARDIAN00; .@i < CD_MAX; set .@i, .@i+1 ) {
-			SetCastleData strnpcinfo(2), .@i, 0;
-		}
 	}
 	// Respawn the Emperium, and display new owners.
 	sleep 500; // Slow down script execution slightly.
@@ -157,14 +157,29 @@ OnAgitEnd:
 // Occupying Guild has been disbanded.
 OnGuildBreak:
 	if (strnpcinfo(0) == "Gld_Agit_Manager") end;
-	// Kill guardians, disable the Kafra, and set owner to 0.
-	killmonster strnpcinfo(2),"Guardian#"+strnpcinfo(2)+"::OnGuardianDied";
+	// Disable the Kafra, set owner to 0, and respawn everyone in the castle.
 	disablenpc "Kafra Staff#"+strnpcinfo(2);
 	SetCastleData strnpcinfo(2),CD_GUILD_ID,0;
-	// Wait before refreshing guild information.
+	MapRespawnGuildID strnpcinfo(2),0,3;
+	// Lower Economy and Defense, and reset Invest information.
+	SetCastleData strnpcinfo(2),CD_CURRENT_ECONOMY,max(GetCastleData(strnpcinfo(2),CD_CURRENT_ECONOMY) - 5, 1);
+	SetCastleData strnpcinfo(2),CD_CURRENT_DEFENSE,max(GetCastleData(strnpcinfo(2),CD_CURRENT_DEFENSE) - 5, 1);
+	for (.@i = CD_INVESTED_ECONOMY; .@i <= CD_ENABLED_KAFRA; .@i++) {
+		SetCastleData strnpcinfo(2),.@i,0;
+	}
+	// Respawn all guardians. They stay with the next owner.
+	for (.@i = CD_ENABLED_GUARDIAN00; .@i < CD_MAX; .@i++) {
+		SetCastleData strnpcinfo(2),.@i,1;
+	}
+	donpcevent "Guardian#"+strnpcinfo(2)+"::OnSpawnGuardians";
+	// Replace the Emperium, it could still belong to the disbanded guild.
+	// No monsters are spawned here, or guilds could disband on purpose to hunt them.
+	killmonster strnpcinfo(2),"Agit#"+strnpcinfo(2)+"::OnAgitBreak";
+	donpcevent "Agit#"+strnpcinfo(2)+"::OnStartArena";
+	// Skip the announcement if the castle was conquered in the meantime.
 	sleep 7000;
+	if (GetCastleData(strnpcinfo(2),CD_GUILD_ID)) end;
 	Announce "Guild Base [" + GetCastleName(strnpcinfo(2)) + "] has been abandoned.",0;
-	donpcevent strnpcinfo(0)+"::OnRecvCastle";
 	end;
 
 OnAgitInit:
@@ -173,6 +188,8 @@ OnRecvCastle:
 	// Spawn Monsters if the castle is empty.
 	set .@GID, GetCastleData(strnpcinfo(2),CD_GUILD_ID);
 	if (.@GID == 0) {
+		// Remove the guardians first, otherwise killmonsterall also erases them from the castle's data.
+		killmonster strnpcinfo(2),"Guardian#"+strnpcinfo(2)+"::OnGuardianDied";
 		killmonsterall strnpcinfo(2);
 		if (compare(strnpcinfo(2),"aldeg")) {
 			// Normal Spawns
@@ -276,6 +293,7 @@ OnRecvCastle:
 			end;
 		}
 		donpcevent "Agit#"+strnpcinfo(2)+"::OnStartArena";
+		donpcevent "Guardian#"+strnpcinfo(2)+"::OnSpawnGuardians";
 		// Disable Kafra Staff...
 		disablenpc "Kafra Staff#"+strnpcinfo(2);
 		end;
