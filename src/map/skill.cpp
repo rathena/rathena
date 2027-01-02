@@ -9815,7 +9815,7 @@ struct s_skill_condition skill_get_requirement(map_session_data* sd, uint16 skil
 			req.sp -= req.sp * 30 / 100;
 #endif
 		if (sc->getSCE(SC_GLOOMYDAY))
-			req.sp += req.sp * (skill_lv * 10) / 100;
+			req.sp += req.sp * (sc->getSCE(SC_GLOOMYDAY)->val1 * 10) / 100;
 		if (sc->getSCE(SC_CRESCIVEBOLT))
 			req.sp += req.sp * (20 * sc->getSCE(SC_CRESCIVEBOLT)->val1) / 100;
 	}
@@ -10360,7 +10360,7 @@ int32 skill_vfcastfix(block_list *bl, double time, uint16 skill_id, uint16 skill
 		if (sc->getSCE(SC_IZAYOI))
 			fixed = 0;
 		if (sc->getSCE(SC_GLOOMYDAY))
-			fixed += skill_lv * 500;
+			fixed += sc->getSCE(SC_GLOOMYDAY)->val1 * 500;
 	}
 	if (sc && sc->getSCE(SC_SECRAMENT) && skill_id == HW_MAGICPOWER && (flag&2)) // Sacrament lowers Mystical Amplification cast time
 		fixcast_r = max(fixcast_r, sc->getSCE(SC_SECRAMENT)->val2);
