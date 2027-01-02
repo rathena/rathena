@@ -151956,8 +151956,8 @@ Body:
       bonus bAtkRate,5;
       bonus bMatkRate,5;
       bonus2 bSubEle,Ele_All,10;
-      autobonus2 "{ bonus2 bSPRegenRate,50,1000; }",50,5000;
-      autobonus "{ bonus2 bHPRegenRate,300,1000; }",50,5000;
+      autobonus2 "{ bonus2 bSPRegenRate,50,1000; }",50,7000;
+      autobonus "{ bonus2 bHPRegenRate,300,1000; }",50,7000;
       .@r = getrefine();
       if (.@r>=7) {
          bonus bBaseAtk,20;
