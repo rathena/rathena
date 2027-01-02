@@ -2916,11 +2916,16 @@ enum efst_type : int16{
 	EFST_CONTENTS_37,
 	EFST_CONTENTS_38,
 	EFST_CONTENTS_39,
-	EFST_CONTENTS_40,
+	EFST_CONTENTS_40,	// ROS Light of Glory
 	EFST_CONTENTS_41,
-	EFST_CONTENTS_42,
+	EFST_CONTENTS_42,	// Dimensional Magic Resistance (Level 3)
 	EFST_CONTENTS_43,
-	EFST_CONTENTS_44,	// 1502
+	EFST_CONTENTS_44,	// 1502, Dimensional Magic Resistance (Level 4)
+
+	EFST_CONTENTS_46 = 1504,	// Book: Issgard Crafting Contest
+	EFST_CONTENTS_47,
+	EFST_CONTENTS_48,	// Book: How to Survive in the Demon King's Castle
+	EFST_CONTENTS_49,
 
 	EFST_C_BUFF_1 = 1509,
 	EFST_C_BUFF_2,
@@ -2931,6 +2936,16 @@ enum efst_type : int16{
 	EFST_C_BUFF_7,
 	EFST_C_BUFF_8,
 	EFST_C_BUFF_9,	// 1517
+	EFST_C_BUFF_10,	// Blessing of First Growth
+	EFST_C_BUFF_11,	// Blessing of Second Growth
+	EFST_C_BUFF_12,	// Blessing of Third Growth
+	EFST_C_BUFF_13,	// Blessing of Fourth Growth
+	EFST_C_BUFF_14,	// Blessing of Fifth Growth
+	EFST_C_BUFF_15,	// Blessing of Sixth Growth
+	EFST_C_BUFF_16,	// Delicious Buff
+	EFST_C_BUFF_17,	// Fresh Buff
+	EFST_C_BUFF_18,	// Book: Razrygz Mock Siege
+	EFST_C_BUFF_19,	// 1527
 
 	EFST_CHASING = 1560,
 
