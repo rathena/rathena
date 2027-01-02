@@ -33855,7 +33855,7 @@ Body:
     Flags:
       IsGuild: true
     SplashArea: 15
-    Duration1: 60000
+    Duration1: 300000
     Duration2: 300000
     CastTimeFlags:
       IgnoreDex: true

@@ -4465,11 +4465,24 @@ int32 skill_castend_nodamage_id (block_list *src, block_list *bl, uint16 skill_i
 	case GD_RESTORE:
 	case GD_EMERGENCY_MOVE:
 		if(flag&1) {
+			// Officially the guild master is not affected by these skills
+			if (src == bl && skill_id != GD_EMERGENCY_MOVE)
+				break;
 			if (status_get_guild_id(src) == status_get_guild_id(bl)) {				
-				if( skill_id == GD_RESTORE )
-					clif_skill_nodamage(src,*bl,AL_HEAL,status_percent_heal(bl,90,90));
-				else
+				if( skill_id == GD_RESTORE ) {
+					// Restores HP and SP up to 90% of the maximum
+					int64 hp = static_cast<int64>(tstatus->max_hp) * 90 / 100 - tstatus->hp;
+					int64 sp = static_cast<int64>(tstatus->max_sp) * 90 / 100 - tstatus->sp;
+
+					if (hp > 0) {
+						if (int32 heal = status_heal(bl, hp, 0, 0); heal > 0)
+							clif_skill_nodamage(src, *bl, AL_HEAL, heal);
+					}
+					if (sp > 0)
+						status_heal(bl, 0, sp, 0);
+				} else {
 					sc_start(src,bl,type,100,skill_lv,skill_get_time(skill_id, skill_lv));
+				}
 			}
 		} else if (status_get_guild_id(src)) {
 			clif_skill_nodamage(src,*bl,skill_id,skill_lv);
