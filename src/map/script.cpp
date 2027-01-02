@@ -4968,6 +4968,65 @@ BUILDIN_FUNC(next)
 	return SCRIPT_CMD_SUCCESS;
 }
 
+/// Appends a message to the second npc dialog, which is placed at the bottom of the screen.
+/// If a dialog doesn't exist yet, one is created.
+///
+/// mes2 "<message>"{,<type>};
+BUILDIN_FUNC(mes2)
+{
+	map_session_data* sd;
+
+	if( !script_rid2sd(sd) )
+		return SCRIPT_CMD_SUCCESS;
+
+	int32 type = script_hasdata( st, 3 ) ? script_getnum( st, 3 ) : 0;
+
+	if( type < 0 || type > UINT8_MAX ){
+		ShowError( "buildin_mes2: type %d is out of range [0,%d]\n", type, UINT8_MAX );
+		return SCRIPT_CMD_FAILURE;
+	}
+
+	clif_scriptmes2( *sd, st->oid, script_getstr( st, 2 ), static_cast<uint8>( type ) );
+
+#if PACKETVER_MAIN_NUM >= 20220504
+	st->mes2_active = 1;
+#else
+	st->mes_active = 1; // The message is displayed in the normal dialog box.
+#endif
+	return SCRIPT_CMD_SUCCESS;
+}
+
+/// Displays the button 'next' in the second npc dialog.
+/// The dialog text is cleared and the script continues when the button is pressed.
+///
+/// next2 {<type>};
+BUILDIN_FUNC(next2)
+{
+	map_session_data* sd;
+
+	if( !st->mes_active && !st->mes2_active ){
+		ShowWarning( "buildin_next2: There is no mes2 active.\n" );
+		return SCRIPT_CMD_FAILURE;
+	}
+
+	if( !script_rid2sd(sd) )
+		return SCRIPT_CMD_SUCCESS;
+
+	int32 type = script_hasdata( st, 2 ) ? script_getnum( st, 2 ) : 0;
+
+	if( type < 0 || type > UINT8_MAX ){
+		ShowError( "buildin_next2: type %d is out of range [0,%d]\n", type, UINT8_MAX );
+		return SCRIPT_CMD_FAILURE;
+	}
+
+#ifdef SECURE_NPCTIMEOUT
+	sd->npc_idle_type = NPCT_WAIT;
+#endif
+	st->state = STOP;
+	clif_scriptnext2( *sd, st->oid, static_cast<uint8>( type ) );
+	return SCRIPT_CMD_SUCCESS;
+}
+
 /// Clears the dialog and continues the script without a next button.
 ///
 /// clear;
@@ -5006,7 +5065,10 @@ BUILDIN_FUNC(close)
 
 	const char* command = script_getfuncname( st );
 
-	if( !st->mes_active ) {
+	if( !st->mes_active && st->mes2_active ){
+		// The client closes the second dialog box at once and does not reply if it is the only one
+		st->state = END;
+	} else if( !st->mes_active ) {
 		st->state = END; // Keep backwards compatibility.
 		ShowWarning("buildin_close: Incorrect use of '%s' command!\n", command);
 		script_reportsrc(st);
@@ -5016,8 +5078,14 @@ BUILDIN_FUNC(close)
 	}
 
 	if( !strcmp(command, "close3") ){
-		st->clear_cutin = true;
+		if( st->mes2_active && st->state == END ){
+			clif_cutin( *sd, "", 255 );
+		}else{
+			st->clear_cutin = true;
+		}
 	}
+
+	st->mes2_active = 0;
 
 	clif_scriptclose( *sd, st->oid );
 
@@ -5035,10 +5103,14 @@ BUILDIN_FUNC(close2)
 	if( !script_rid2sd(sd) )
 		return SCRIPT_CMD_SUCCESS;
 
-	st->state = STOP;
+	// The client closes the second dialog box at once and does not reply if it is the only one
+	if( st->mes_active || !st->mes2_active )
+		st->state = STOP;
 
 	if( st->mes_active )
 		st->mes_active = 0;
+
+	st->mes2_active = 0;
 
 	clif_scriptclose( *sd, st->oid );
 
@@ -27929,6 +28001,8 @@ struct script_function buildin_func[] = {
 	// NPC interaction
 	BUILDIN_DEF(mes,"v*"),
 	BUILDIN_DEF(next,""),
+	BUILDIN_DEF(mes2,"s?"),
+	BUILDIN_DEF(next2,"?"),
 	BUILDIN_DEF(clear,""),
 	BUILDIN_DEF(close,""),
 	BUILDIN_DEF(close2,""),

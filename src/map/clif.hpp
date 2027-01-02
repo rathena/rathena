@@ -895,7 +895,9 @@ void clif_npc_market_open( map_session_data& sd, npc_data& nd );
 void clif_parse_NPCMarketClosed(int32 fd, map_session_data *sd);
 void clif_parse_NPCMarketPurchase(int32 fd, map_session_data *sd);
 void clif_scriptmes( const map_session_data& sd, uint32 npcid, const char *mes );
+void clif_scriptmes2( const map_session_data& sd, uint32 npcid, const char* mes, uint8 type );
 void clif_scriptnext( const map_session_data& sd, uint32 npcid );
+void clif_scriptnext2( const map_session_data& sd, uint32 npcid, uint8 type );
 void clif_scriptclose( const map_session_data& sd, uint32 npcid );
 void clif_scriptclear( const map_session_data& sd, int32 npcid ); //self
 void clif_scriptmenu( map_session_data& sd, uint32 npcid, const char* mes );

@@ -2480,6 +2480,26 @@ void clif_scriptmes( const map_session_data& sd, uint32 npcid, const char *mes )
 }
 
 
+/// Displays an NPC dialog message in the second dialog window, which is placed at the bottom of the screen.
+/// Clients without this window show the message in the normal one.
+/// 0972 <packet len>.W <npc id>.L <type>.B <message>.?B (ZC_SAY_DIALOG2)
+void clif_scriptmes2( const map_session_data& sd, uint32 npcid, const char* mes, uint8 type ){
+	PACKET_ZC_SAY_DIALOG2* p = reinterpret_cast<PACKET_ZC_SAY_DIALOG2*>( packet_buffer );
+
+	int16 length = static_cast<int16>( strlen( mes ) + 1 );
+
+	p->PacketType = HEADER_ZC_SAY_DIALOG2;
+	p->PacketLength = sizeof( *p ) + length;
+	p->NpcID = npcid;
+#if PACKETVER_MAIN_NUM >= 20220504
+	p->type = type;
+#endif
+	safestrncpy( p->message, mes, length );
+
+	clif_send( p, p->PacketLength, &sd, SELF );
+}
+
+
 /// Adds a 'next' button to an NPC dialog.
 /// 00b5 <npc id>.L (ZC_WAIT_DIALOG)
 /// Client behavior (dialog window):
@@ -2495,6 +2515,21 @@ void clif_scriptnext( const map_session_data& sd, uint32 npcid ){
 
 	p.PacketType = HEADER_ZC_WAIT_DIALOG;
 	p.NpcID = npcid;
+
+	clif_send( &p, sizeof( p ), &sd, SELF );
+}
+
+
+/// Adds a 'next' button to the second dialog window.
+/// 0973 <npc id>.L <type>.B (ZC_WAIT_DIALOG2)
+void clif_scriptnext2( const map_session_data& sd, uint32 npcid, uint8 type ){
+	PACKET_ZC_WAIT_DIALOG2 p = {};
+
+	p.PacketType = HEADER_ZC_WAIT_DIALOG2;
+	p.NpcID = npcid;
+#if PACKETVER_MAIN_NUM >= 20220504
+	p.type = type;
+#endif
 
 	clif_send( &p, sizeof( p ), &sd, SELF );
 }
@@ -11334,7 +11369,7 @@ void clif_parse_progressbar(int32 fd, map_session_data * sd){
 		sd->st->state = CLOSE; // will result in END in npc_scriptcont
 
 		// If a message window was open, offer a close button to the user
-		if( sd->st->mes_active ){
+		if( sd->st->mes_active || sd->st->mes2_active ){
 			clif_scriptclose( *sd, npc_id );
 		}
 	}
