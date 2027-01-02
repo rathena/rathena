@@ -58393,7 +58393,7 @@ Body:
       .@r_weapon = getequiprefinerycnt(EQI_HAND_R);
       .@sum = getequiprefinerycnt(EQI_HEAD_TOP)+.@r_weapon;
       if (.@sum>=24 && getenchantgrade(EQI_HEAD_TOP)>=ENCHANTGRADE_A && getenchantgrade(EQI_HAND_R)>=ENCHANTGRADE_A) {
-         autobonus3 "{ .@r_weapon = getequiprefinerycnt(EQI_HAND_R); bonus2 bSkillCooldown,\"WM_SEVERE_RAINSTORM\",-1500; bonus2 bSkillAtk,\"WM_SEVERE_RAINSTORM_MELEE\",150+75*.@r_weapon; bonus2 bSkillAtk,\"TR_ROSEBLOSSOM\",20; bonus2 bSkillAtk,\"TR_ROSEBLOSSOM_ATK\",20; bonus bNonCritAtkRate,2*.@r_weapon; bonus bLongAtkRate,8*.@r_weapon; }",1000,15000,"TR_MYSTIC_SYMPHONY";
+         autobonus3 "{ .@r_weapon = getequiprefinerycnt(EQI_HAND_R); bonus2 bSkillCooldown,\"WM_SEVERE_RAINSTORM\",-1500; bonus2 bSkillAtk,\"WM_SEVERE_RAINSTORM_MELEE\",150+75*.@r_weapon; bonus2 bSkillAtk,\"TR_ROSEBLOSSOM\",20; bonus2 bSkillAtk,\"TR_ROSEBLOSSOM_ATK\",20; bonus bNonCritAtkRate,2*.@r_weapon; bonus bLongAtkRate,8*.@r_weapon; }",1000,150000,"TR_MYSTIC_SYMPHONY";
       }
       bonus bNonCritAtkRate,15;
       bonus2 bSkillAtk,"TR_ROSEBLOSSOM",25;
@@ -58433,7 +58433,7 @@ Body:
       .@sum = getequiprefinerycnt(EQI_HEAD_TOP)+getequiprefinerycnt(EQI_HAND_R);
       if (.@sum>=24 && getenchantgrade(EQI_HEAD_TOP)>=ENCHANTGRADE_A && getenchantgrade(EQI_HAND_R)>=ENCHANTGRADE_A) {
          if (getskilllv("SKE_SKY_SUN")>=5 && getskilllv("SKE_SUNSET_BLAST")>=5) {
-            autobonus3 "{ bonus bCRate,10; bonus bCritical,15; bonus4 bAutoSpellOnSkill,\"SKE_NOON_BLAST\",\"SKE_SKY_SUN\",5,1000; bonus4 bAutoSpellOnSkill,\"SKE_NOON_BLAST\",\"SKE_SUNSET_BLAST\",5,1000; }",1000,60000,"SKE_ENCHANTING_SKY";
+            autobonus3 "{ bonus bCRate,10; bonus bCritical,15; bonus4 bAutoSpellOnSkill,\"SKE_NOON_BLAST\",\"SKE_SKY_SUN\",5,1000; bonus4 bAutoSpellOnSkill,\"SKE_NOON_BLAST\",\"SKE_SUNSET_BLAST\",5,1000; }",1000,150000,"SKE_ENCHANTING_SKY";
          }
       }
       bonus2 bSkillAtk,"SKE_SUNSET_BLAST",25;
