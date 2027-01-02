@@ -3449,6 +3449,11 @@ struct regen_data {
 		uint16 hp, sp, shp, ssp;
 	} rate;
 
+	//Part of the regen rates that is limited to one recovery per second. n/100
+	struct {
+		uint16 hp, sp;
+	} limited_rate;
+
 	struct {
 		unsigned walk:1; //Can you regen even when walking?
 		unsigned gc:1;	//Tags when you should have double regen due to GVG castle

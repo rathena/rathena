@@ -5397,6 +5397,7 @@ void status_calc_regen_rate(block_list *bl, struct regen_data *regen, status_cha
 		regen->ssregen->rate.hp = regen->ssregen->rate.sp = 100;
 	}
 	regen->rate.hp = regen->rate.sp = 100;
+	regen->limited_rate.hp = regen->limited_rate.sp = 100;
 
 	if (sc == nullptr || sc->empty())
 		return;
@@ -5447,6 +5448,11 @@ void status_calc_regen_rate(block_list *bl, struct regen_data *regen, status_cha
 		} else
 			regen->flag &= ~sce->val4; // Remove regen as specified by val4
 	}
+
+	// Officially the bonuses below don't change the speed, so the limit doesn't apply to them
+	regen->limited_rate.hp = regen->rate.hp;
+	regen->limited_rate.sp = regen->rate.sp;
+
 	if(sc->getSCE(SC_GT_REVITALIZE)) {
 		regen->hp += cap_value(regen->hp * sc->getSCE(SC_GT_REVITALIZE)->val3/100, 1, SHRT_MAX);
 		regen->state.walk = 1;
@@ -15551,6 +15557,9 @@ static int32 status_natural_heal(block_list* bl, va_list args)
 	if (flag&RGN_HP) {
 		// Interval to next recovery tick
 		rate = (int32)(battle_config.natural_healhp_interval / (regen->rate.hp/100. * multi));
+		// Players recover at most once per second
+		if (sd != nullptr)
+			rate = std::max( rate, (int32)(std::min( 1000, battle_config.natural_healhp_interval ) / (regen->rate.hp / (double)regen->limited_rate.hp)) );
 		// Half recovery while moving only applies to players with certain traits
 		if (sd && ud && ud->walktimer != INVALID_TIMER)
 			rate *= 2;
@@ -15591,6 +15600,9 @@ static int32 status_natural_heal(block_list* bl, va_list args)
 			sc && sc->getSCE(SC_EXPLOSIONSPIRITS) && (!sc->getSCE(SC_SPIRIT) || sc->getSCE(SC_SPIRIT)->val2 != SL_MONK))
 			rate *= 2; // Tick is doubled in Fury state
 #endif
+		// Players recover at most once per second
+		if (sd != nullptr)
+			rate = std::max( rate, (int32)(std::min( 1000, battle_config.natural_healsp_interval ) / (regen->rate.sp / (double)regen->limited_rate.sp)) );
 
 		// Our timer system isn't 100% accurate so make sure we use the closest interval
 		rate -= NATURAL_HEAL_INTERVAL / 2;
