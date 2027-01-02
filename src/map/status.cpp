@@ -7523,7 +7523,7 @@ static int16 status_calc_critical(block_list *bl, status_change *sc, int32 criti
 	if (sc->getSCE(SC__INVISIBILITY))
 		critical += sc->getSCE(SC__INVISIBILITY)->val3 * 10;
 	if (sc->getSCE(SC__UNLUCKY))
-		critical -= sc->getSCE(SC__UNLUCKY)->val2;
+		critical -= sc->getSCE(SC__UNLUCKY)->val2 * 10;
 	if (sc->getSCE(SC_SOULSHADOW))
 		critical += 10 * sc->getSCE(SC_SOULSHADOW)->val3;
 	if(sc->getSCE(SC_BEYONDOFWARCRY))
@@ -7729,7 +7729,7 @@ static int16 status_calc_flee2(block_list *bl, status_change *sc, int32 flee2)
 	if(sc->getSCE(SC_WHISTLE))
 		flee2 += sc->getSCE(SC_WHISTLE)->val3;
 	if(sc->getSCE(SC__UNLUCKY))
-		flee2 -= flee2 * sc->getSCE(SC__UNLUCKY)->val2 / 100;
+		flee2 -= sc->getSCE(SC__UNLUCKY)->val2 * 10;
 	if (sc->getSCE(SC_HISS))
 		flee2 += sc->getSCE(SC_HISS)->val2*10;
 	if (sc->getSCE(SC_DORAM_FLEE2))
