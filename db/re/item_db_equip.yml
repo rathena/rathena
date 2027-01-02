@@ -36860,7 +36860,7 @@ Body:
     Trade:
       NoDrop: true
     Script: |
-      autobonus "{ bonus bAspdRate,2; }",10,5000,BF_NORMAL,"{ specialeffect2 EF_ENHANCE; }";
+      autobonus "{ bonus bAspdRate,2; }",10,10000,BF_NORMAL,"{ specialeffect2 EF_ENHANCE; }";
   - Id: 2781
     AegisName: Aumdura's_Grace
     Name: Aumdura's Benefit
