@@ -15,6 +15,7 @@ on:
       # This workflow should run when
       # 1) its own workflow configuration file or a referenced action was changed
       - '.github/workflows/build_servers_clang.yml'
+      - '.github/actions/build-linux/**'
       - '.github/actions/setup-dependencies/**'
       # 2) a source code file in the src directory was changed
       - 'src/**'
@@ -44,13 +45,8 @@ jobs:
           compiler: clang
           version: ${{ matrix.clang }}
 
-      - name: Command - configure
+      - name: Build rAthena
+        uses: ./.github/actions/build-linux
         env:
-            CONFIGURE_FLAGS: 'CC=clang-${{ matrix.clang }} CXX=clang++-${{ matrix.clang }} --enable-buildbot=yes'
-        run: ./configure $CONFIGURE_FLAGS
-
-      - name: Command - make clean
-        run: make clean
-
-      - name: Command - make all
-        run: make all
+          CC: clang-${{ matrix.clang }}
+          CXX: clang++-${{ matrix.clang }}

@@ -1,0 +1,61 @@
+name: Build rAthena on Linux
+description: Configure and compile rAthena on Linux
+
+inputs:
+  make_targets:
+    description: Make targets to build
+    default: 'all'
+  prere:
+    description: Enable Pre-Renewal
+    default: 'no'
+  packetver:
+    description: Override the default packet version
+    default: ''
+  vipmode:
+    description: Enable VIP mode
+    default: ''
+  cxxflags:
+    description: Additional C++ compiler flags
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Command - configure
+      shell: bash
+      env:
+        PRERE: ${{ inputs.prere }}
+        PACKETVER: ${{ inputs.packetver }}
+        VIPMODE: ${{ inputs.vipmode }}
+        EXTRA_CXXFLAGS: ${{ inputs.cxxflags }}
+      run: |
+        CONFIGURE_FLAGS=(
+          "--enable-prere=$PRERE"
+          "--enable-buildbot=yes"
+        )
+
+        if [[ -n "$PACKETVER" ]]; then
+          CONFIGURE_FLAGS+=("--enable-packetver=$PACKETVER")
+        fi
+
+        if [[ -n "$VIPMODE" ]]; then
+          CONFIGURE_FLAGS+=("--enable-vip=$VIPMODE")
+        fi
+
+        if [[ -n "$EXTRA_CXXFLAGS" ]]; then
+          CONFIGURE_FLAGS+=("CXXFLAGS=$EXTRA_CXXFLAGS")
+        fi
+
+        ./configure "${CONFIGURE_FLAGS[@]}"
+
+    - name: Command - make clean
+      shell: bash
+      run: make clean
+
+    - name: Command - make ${{ inputs.make_targets }}
+      shell: bash
+      env:
+        MAKE_TARGETS: ${{ inputs.make_targets }}
+      run: |
+        read -r -a targets <<< "$MAKE_TARGETS"
+        make "${targets[@]}"

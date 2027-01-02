@@ -15,6 +15,7 @@ on:
       # This workflow should run when
       # 1) its own workflow configuration file or a referenced action was changed
       - '.github/workflows/analysis_codeql.yml'
+      - '.github/actions/build-linux/**'
       - '.github/actions/setup-dependencies/**'
       # 2) a source code file in the src directory was changed
       - 'src/**'
@@ -49,16 +50,6 @@ jobs:
            languages: cpp
            config-file: tools/ci/codeql_config.yml
 
-      # A simple 'yes' and 'no' can be confusing, so we use names to display in the current job then convert them for use in the compiler.
-      - name: Variable Parsing - PRE
-        if: ${{ matrix.mode == 'PRE' }} 
-        run: |
-          echo "PRERE=yes" >> $GITHUB_ENV
-      - name: Variable Parsing - RE
-        if: ${{ matrix.mode == 'RE' }} 
-        run: |
-          echo "PRERE=no" >> $GITHUB_ENV
-
       - name: Setup Dependencies
         uses: ./.github/actions/setup-dependencies
 
@@ -70,16 +61,11 @@ jobs:
       # ?? If the Autobuild fails above, remove it and uncomment the following
       #    three lines and modify them (or add more) to build your code if your
       #    project uses a compiled language
-      - name: Command - configure
-        env:
-            CONFIGURE_FLAGS: '--enable-prere=${{ env.PRERE }} --enable-buildbot=yes'
-        run: ./configure $CONFIGURE_FLAGS
-
-      - name: Command - make clean
-        run: make clean
-
-      - name: Command - make server
-        run: make server
+      - name: Build rAthena
+        uses: ./.github/actions/build-linux
+        with:
+          prere: ${{ matrix.mode == 'PRE' && 'yes' || 'no' }}
+          make_targets: 'server'
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3

@@ -15,6 +15,7 @@ on:
       # This workflow should run when
       # 1) its own workflow configuration file or a referenced action was changed
       - '.github/workflows/build_servers_modes.yml'
+      - '.github/actions/build-linux/**'
       - '.github/actions/setup-database/**'
       - '.github/actions/setup-dependencies/**'
       # 2) a source code file in the src directory was changed
@@ -43,16 +44,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # A simple 'yes' and 'no' can be confusing, so we use names to display in the current job then convert them for use in the compiler.
-      - name: Variable Parsing - PRE
-        if: ${{ matrix.mode == 'PRE' }} 
-        run: |
-          echo "PRERE=yes" >> $GITHUB_ENV
-      - name: Variable Parsing - RE
-        if: ${{ matrix.mode == 'RE' }} 
-        run: |
-          echo "PRERE=no" >> $GITHUB_ENV
-
       - name: Setup Dependencies
         uses: ./.github/actions/setup-dependencies
         with:
@@ -62,16 +53,11 @@ jobs:
       - name: Setup Database
         uses: ./.github/actions/setup-database
 
-      - name: Command - configure
-        env:
-            CONFIGURE_FLAGS: '--enable-prere=${{ env.PRERE }} --enable-buildbot=yes'
-        run: ./configure $CONFIGURE_FLAGS
-
-      - name: Command - make clean
-        run: make clean
-
-      - name: Command - make server
-        run: make server
+      - name: Build rAthena
+        uses: ./.github/actions/build-linux
+        with:
+          prere: ${{ matrix.mode == 'PRE' && 'yes' || 'no' }}
+          make_targets: 'all'
 
       - name: Run Once - login-server
         run: ./login-server --run-once
