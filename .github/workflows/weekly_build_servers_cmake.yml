@@ -1,5 +1,5 @@
-name: Build servers with CMake
-# build_servers_cmake.yml
+name: Weekly - Build servers with CMake
+# weekly_build_servers_cmake.yml
 
 concurrency:
   group: ${{ github.repository }}-${{ github.workflow }}-${{ github.ref }}
@@ -14,7 +14,7 @@ on:
     paths:
       # This workflow should run when
       # 1) its own workflow configuration file was changed
-      - '.github/workflows/build_servers_cmake.yml'
+      - '.github/workflows/weekly_build_servers_cmake.yml'
       # 2) a source code file in the src directory was changed
       - 'src/**'
       # 3) a source code file in the 3rdparty directory was changed
