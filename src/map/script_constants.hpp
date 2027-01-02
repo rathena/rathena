@@ -3465,6 +3465,15 @@
 	export_constant(EFST_CONTENTS_37);
 	export_constant(EFST_CONTENTS_38);
 	export_constant(EFST_CONTENTS_39);
+	export_constant(EFST_CONTENTS_40);
+	export_constant(EFST_CONTENTS_41);
+	export_constant(EFST_CONTENTS_42);
+	export_constant(EFST_CONTENTS_43);
+	export_constant(EFST_CONTENTS_44);
+	export_constant(EFST_CONTENTS_46);
+	export_constant(EFST_CONTENTS_47);
+	export_constant(EFST_CONTENTS_48);
+	export_constant(EFST_CONTENTS_49);
 	export_constant(EFST_C_BUFF_3);
 	export_constant(EFST_C_BUFF_4);
 	export_constant(EFST_C_BUFF_5);
@@ -3472,6 +3481,16 @@
 	export_constant(EFST_C_BUFF_7);
 	export_constant(EFST_C_BUFF_8);
 	export_constant(EFST_C_BUFF_9);
+	export_constant(EFST_C_BUFF_10);
+	export_constant(EFST_C_BUFF_11);
+	export_constant(EFST_C_BUFF_12);
+	export_constant(EFST_C_BUFF_13);
+	export_constant(EFST_C_BUFF_14);
+	export_constant(EFST_C_BUFF_15);
+	export_constant(EFST_C_BUFF_16);
+	export_constant(EFST_C_BUFF_17);
+	export_constant(EFST_C_BUFF_18);
+	export_constant(EFST_C_BUFF_19);
 	export_constant(EFST_BLOCK);
 
 /// @APIHOOK_END
