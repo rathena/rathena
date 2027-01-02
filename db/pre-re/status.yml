@@ -3249,6 +3249,9 @@ Body:
       Agi: true
       Dex: true
       Speed: true
+      Flee: true
+      Def: true
+      Mdef: true
     Flags:
       RemoveOnRefresh: true
       RemoveOnLuxAnima: true
@@ -3262,10 +3265,7 @@ Body:
     EndOnStart:
       Increaseagi: true
       Windwalk: true
-      Aspdpotion0: true
-      Aspdpotion1: true
-      Aspdpotion2: true
-      Aspdpotion3: true
+      Speedup1: true
   - Status: Recognizedspell
     Icon: EFST_RECOGNIZEDSPELL
     DurationLookup: WL_RECOGNIZEDSPELL

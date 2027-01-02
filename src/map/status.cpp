@@ -7660,6 +7660,8 @@ static int16 status_calc_flee(block_list *bl, status_change *sc, int32 flee)
 		flee -= sc->getSCE(SC_WATER_BARRIER)->val2;
 	if( sc->getSCE(SC_C_MARKER) )
 		flee -= sc->getSCE(SC_C_MARKER)->val3;
+	if( sc->hasSCE(SC_MARSHOFABYSS) )
+		flee -= sc->getSCE(SC_MARSHOFABYSS)->val4;
 	if( sc->getSCE(SC_WILD_WALK) != nullptr )
 		flee += sc->getSCE(SC_WILD_WALK)->val3;
 #ifdef RENEWAL
@@ -7809,6 +7811,8 @@ static defType status_calc_def(block_list *bl, status_change *sc, int32 def)
 		def -= def * (sc->getSCE(SC_FLING)->val2)/100;
 	if( sc->getSCE(SC_FREEZING) )
 		def -= def * (bl->type == BL_PC ? 30 : 10) / 100;
+	if( sc->hasSCE(SC_MARSHOFABYSS) )
+		def -= def * sc->getSCE(SC_MARSHOFABYSS)->val4 / 100;
 	if( sc->getSCE(SC_ANALYZE) )
 		def -= def * (14 * sc->getSCE(SC_ANALYZE)->val1) / 100;
 	if( sc->getSCE(SC_NEUTRALBARRIER) )
@@ -7957,6 +7961,8 @@ static defType status_calc_mdef(block_list *bl, status_change *sc, int32 mdef)
 		mdef += mdef * sc->getSCE(SC_NEUTRALBARRIER)->val2 / 100;
 	if(sc->getSCE(SC_ANALYZE))
 		mdef -= mdef * ( 14 * sc->getSCE(SC_ANALYZE)->val1 ) / 100;
+	if( sc->hasSCE(SC_MARSHOFABYSS) )
+		mdef -= mdef * sc->getSCE(SC_MARSHOFABYSS)->val4 / 100;
 	if(sc->getSCE(SC_SYMPHONYOFLOVER))
 		mdef += mdef * sc->getSCE(SC_SYMPHONYOFLOVER)->val3 / 100;
 	if (sc->getSCE(SC_ODINS_POWER))
@@ -8140,9 +8146,6 @@ static uint16 status_calc_speed(block_list *bl, status_change *sc, int32 speed)
 		speed_rate += val;
 		val = 0;
 
-		if( sc->getSCE(SC_MARSHOFABYSS) && speed_rate > 150 )
-			speed_rate = 150;
-
 		// GetMoveHasteValue1()
 		if (sc->getSCE(SC_AGIUP))
 			val = max(val, sc->getSCE(SC_AGIUP)->val1);
@@ -8204,7 +8207,9 @@ static uint16 status_calc_speed(block_list *bl, status_change *sc, int32 speed)
 		if( sd && sd->bonus.speed_rate + sd->bonus.speed_add_rate < 0 ) // Permanent item-based speedup
 			val = max( val, -(sd->bonus.speed_rate + sd->bonus.speed_add_rate) );
 
-		speed_rate -= val;
+		// Marsh of Abyss disables all of the bonuses above
+		if( !sc->hasSCE(SC_MARSHOFABYSS) )
+			speed_rate -= val;
 
 		if( speed_rate < 40 )
 			speed_rate = 40;
@@ -9800,8 +9805,8 @@ t_tick status_get_sc_def(const block_list* src, const block_list* bl, sc_type ty
 			tick_def2 = status_get_lv(bl) * 20 + (sd ? sd->status.job_level : 1) * 100;
 			break;
 		case SC_MARSHOFABYSS:
-			// 5 second (Fixed) + 25 second - {( INT + LUK ) / 20 second }
-			tick_def2 = (status->int_ + status->luk)*50;
+			// 5 second (Fixed) + 25 second - {( Caster's INT + LUK ) / 20 second }
+			tick_def2 = (status_src->int_ + status_src->luk) / 20 * 1000;
 			break;
 		case SC_STASIS:
 			// 10 second (fixed) + { Stasis Skill level * 10 - (Target's VIT + DEX) / 20 }
@@ -11914,12 +11919,14 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 			val3 = 10 * val1; // Evasion rate of magical attacks.
 			break;
 		case SC_MARSHOFABYSS:
-			if( bl->type == BL_PC )
-				val2 = 3 * val1; // AGI and DEX Reduction
-			else // BL_MOB
-				val2 = 6 * val1; // AGI and DEX Reduction
-			val3 = 10 * val1; // Movement Speed Reduction
+		{
+			map_session_data* s_sd = BL_CAST( BL_PC, src );
+
+			val2 = 3 * val1; // AGI and DEX Reduction
+			val3 = 40 + 10 * val1; // Movement Speed Reduction
+			val4 = min( 100, 10 + status_get_int( src ) / 10 + ( s_sd != nullptr ? s_sd->status.job_level : 50 ) / 2 ); // FLEE, DEF and MDEF Reduction
 			break;
+		}
 		case SC_FREEZE_SP:
 			// val2 = sp drain per 10 seconds
 			tick_time = 10000; // [GodLesZ] tick time
