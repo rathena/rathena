@@ -3263,9 +3263,10 @@ void intif_parse_MessageToFD(int32 fd) {
  * @param nameid Obtained item
  * @param sourceid Source of item, another item ID or monster ID
  * @param type Obtain type @see enum BROADCASTING_SPECIAL_ITEM_OBTAIN
+ * @param refine Refine level of the obtained item
  * @return
  **/
-int32 intif_broadcast_obtain_special_item(map_session_data *sd, t_itemid nameid, t_itemid sourceid, unsigned char type) {
+int32 intif_broadcast_obtain_special_item(map_session_data *sd, t_itemid nameid, t_itemid sourceid, unsigned char type, uint8 refine) {
 	nullpo_retr(0, sd);
 
 	// Should not be here!
@@ -3275,7 +3276,7 @@ int32 intif_broadcast_obtain_special_item(map_session_data *sd, t_itemid nameid,
 	}
 
 	// Send local
-	clif_broadcast_obtain_special_item(sd->status.name, nameid, sourceid, (enum BROADCASTING_SPECIAL_ITEM_OBTAIN)type);
+	clif_broadcast_obtain_special_item(sd->status.name, nameid, sourceid, (enum BROADCASTING_SPECIAL_ITEM_OBTAIN)type, refine);
 
 	if (CheckForCharServer())
 		return 0;
@@ -3283,13 +3284,14 @@ int32 intif_broadcast_obtain_special_item(map_session_data *sd, t_itemid nameid,
 	if (other_mapserver_count < 1)
 		return 0;
 
-	WFIFOHEAD(inter_fd, 11 + NAME_LENGTH);
+	WFIFOHEAD(inter_fd, 12 + NAME_LENGTH);
 	WFIFOW(inter_fd, 0) = 0x3009;
-	WFIFOW(inter_fd, 2) = 11 + NAME_LENGTH;
+	WFIFOW(inter_fd, 2) = 12 + NAME_LENGTH;
 	WFIFOL(inter_fd, 4) = nameid;
 	WFIFOW(inter_fd, 8) = sourceid;
 	WFIFOB(inter_fd, 10) = type;
 	safestrncpy(WFIFOCP(inter_fd, 11), sd->status.name, NAME_LENGTH);
+	WFIFOB(inter_fd, 11 + NAME_LENGTH) = refine;
 	WFIFOSET(inter_fd, WFIFOW(inter_fd, 2));
 
 	return 1;
@@ -3330,18 +3332,22 @@ int32 intif_broadcast_obtain_special_item_npc(map_session_data *sd, t_itemid nam
 
 /**
  * Received broadcast item and broadcast on local map.
- * IZ 3809 <cmd>.W <len>.W <nameid>.L <source>.W <type>.B <name>.24B <srcname>.24B
+ * IZ 3809 <cmd>.W <len>.W <nameid>.L <source>.W <type>.B <name>.24B <refine>.B
+ * IZ 3809 <cmd>.W <len>.W <nameid>.L <source>.W <type>.B <name>.24B <srcname>.24B (ITEMOBTAIN_TYPE_NPC)
  * @param fd
  **/
 void intif_parse_broadcast_obtain_special_item(int32 fd) {
 	int32 type = RFIFOB(fd, 10);
 	char name[NAME_LENGTH];
+	uint8 refine = 0;
 
 	safestrncpy(name, RFIFOCP(fd, 11), NAME_LENGTH);
 	if (type == ITEMOBTAIN_TYPE_NPC)
 		safestrncpy(name, RFIFOCP(fd, 11 + NAME_LENGTH), NAME_LENGTH);
+	else
+		refine = RFIFOB(fd, 11 + NAME_LENGTH);
 
-	clif_broadcast_obtain_special_item(name, RFIFOL(fd, 4), RFIFOW(fd, 8), (enum BROADCASTING_SPECIAL_ITEM_OBTAIN)type);
+	clif_broadcast_obtain_special_item(name, RFIFOL(fd, 4), RFIFOW(fd, 8), (enum BROADCASTING_SPECIAL_ITEM_OBTAIN)type, refine);
 }
 
 /*==========================================
