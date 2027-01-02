@@ -35385,7 +35385,7 @@ Body:
       bonus bCritical,10;
       autobonus "{ bonus bAspd,3; }",1,5000,BF_WEAPON;
       autobonus "{ bonus bVariableCastrate,-50; }",1,5000,BF_MAGIC;
-      autobonus3 "{ bonus bHealPower,20; }",100,3000,"AL_HEAL","{ specialeffect2 EF_HEAL3; }";
+      autobonus3 "{ bonus bHealPower,20; }",100,5000,"AL_HEAL","{ specialeffect2 EF_HEAL3; }";
   - Id: 2710
     AegisName: Bloody_Iron_Ball_C
     Name: Bloody Iron Ball
