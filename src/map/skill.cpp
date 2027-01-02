@@ -1380,7 +1380,7 @@ int32 skill_additional_effect( block_list* src, block_list *bl, uint16 skill_id,
 					// Gank
 					if(dstmd && sd->status.weapon != W_BOW &&
 						(skill=pc_checkskill(sd,RG_SNATCHER)) > 0 &&
-						(skill*15 + 55) + pc_checkskill(sd,TF_STEAL)*10 > rnd()%1000) {
+						rnd_chance_official((skill*15 + 55) / 10, 100)) { // The level of Steal only affects the steal itself
 						if(pc_steal_item(sd,bl,pc_checkskill(sd,TF_STEAL)))
 							clif_skill_nodamage(src,*bl,TF_STEAL,skill);
 						else
