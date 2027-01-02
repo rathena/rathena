@@ -118,6 +118,7 @@ int64 battle_attr_fix(block_list* src, block_list* target, int64 damage, int32 a
 int32 battle_calc_cardfix(int32 attack_type, block_list *src, block_list *target, std::bitset<NK_MAX> nk, int32 s_ele, int32 s_ele_, int64 damage, int32 left, int32 flag);
 
 // Final calculation Damage
+int64 battle_calc_energycoat_damage(block_list &target, int64 damage);
 int64 battle_calc_damage(block_list *src,block_list *bl,struct Damage *d,int64 damage,uint16 skill_id,uint16 skill_lv);
 int64 battle_calc_gvg_damage(block_list *src,block_list *bl,int64 damage,uint16 skill_id,int32 flag);
 int64 battle_calc_bg_damage(block_list *src,block_list *bl,int64 damage,uint16 skill_id,int32 flag);
