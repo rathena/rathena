@@ -7,6 +7,12 @@
 #include <cstring>
 #include <ctime>
 
+#ifdef __linux__
+#include <malloc.h> // malloc_trim
+#include <sys/mman.h> // madvise
+#include <unistd.h> // sysconf
+#endif
+
 #include "core.hpp"
 #include "showmsg.hpp"
 
@@ -173,6 +179,7 @@ struct block {
 	uint16 unit_used;				/* The number of used units */
 	uint16 unit_unfill;				/* The number of unused units */
 	uint16 unit_maxused;			/* The maximum value of units used */
+	bool   trimmed;					/* The memory of the unused block was returned to the system */
 	char   data[ BLOCK_DATA_SIZE ];
 };
 
@@ -475,6 +482,7 @@ static struct block* block_malloc(uint16 hash)
 				hash_unfill[0]   = &p[i];
 				p[i].unfill_prev = nullptr;
 				p[i].unit_used = 0;
+				p[i].trimmed = false;
 			}
 			if(i != BLOCK_ALLOC -1) {
 				p[i].block_next = &p[i+1];
@@ -493,6 +501,7 @@ static struct block* block_malloc(uint16 hash)
 	p->unit_used    = 0;
 	p->unit_unfill  = 0xFFFF;
 	p->unit_maxused = 0;
+	p->trimmed      = false;
 #ifdef DEBUG_MEMMGR
 	memset( p->data, 0xfd, sizeof(p->data) );
 #endif
@@ -516,6 +525,35 @@ static void block_free(struct block* p)
 	p->unfill_next = hash_unfill[0];
 	hash_unfill[0] = p;
 }
+
+#ifdef __linux__
+/// Returns the memory of all unused blocks to the system.
+/// The blocks keep their address and get empty memory as soon as they are used again.
+/// @return Number of returned bytes
+static size_t memmgr_trim()
+{
+	const uintptr_t page = static_cast<uintptr_t>( sysconf( _SC_PAGESIZE ) );
+	size_t bytes = 0;
+
+	for( struct block* p = hash_unfill[0]; p != nullptr; p = p->unfill_next ){
+		if( p->trimmed ){
+			continue;
+		}
+
+		// Only whole pages behind the head of the block
+		uintptr_t start = ( reinterpret_cast<uintptr_t>( p->data ) + page - 1 ) & ~( page - 1 );
+		uintptr_t end = ( reinterpret_cast<uintptr_t>( p->data ) + BLOCK_DATA_SIZE ) & ~( page - 1 );
+
+		if( end > start && madvise( reinterpret_cast<void*>( start ), end - start, MADV_DONTNEED ) == 0 ){
+			bytes += end - start;
+		}
+
+		p->trimmed = true;
+	}
+
+	return bytes;
+}
+#endif
 
 size_t memmgr_usage (void)
 {
@@ -696,6 +734,22 @@ size_t malloc_usage (void)
 #else
 	return MEMORY_USAGE();
 #endif
+}
+
+size_t malloc_return_unused()
+{
+	size_t bytes = 0;
+
+#ifdef __linux__
+#ifdef USE_MEMMGR
+	bytes = memmgr_trim();
+#endif
+#ifdef __GLIBC__
+	malloc_trim( 0 );
+#endif
+#endif
+
+	return bytes;
 }
 
 void malloc_final (void)

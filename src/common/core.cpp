@@ -330,6 +330,19 @@ void usercheck(void)
 #endif
 }
 
+#ifndef MINICORE
+/// Returns the memory that was freed since the last call to the system
+static TIMER_FUNC(memory_return_timer){
+	size_t bytes = malloc_return_unused();
+
+	if( bytes >= 16 * 1024 * 1024 ){
+		ShowInfo( "Returned %" PRIuPTR " MB of unused memory to the system.\n", bytes / 1024 / 1024 );
+	}
+
+	return 0;
+}
+#endif
+
 int32 Core::start( int32 argc, char **argv ){
 	if( this->get_status() != e_core_status::NOT_STARTED) {
 		ShowFatalError( "Core was already started and cannot be started again!\n" );
@@ -368,6 +381,12 @@ int32 Core::start( int32 argc, char **argv ){
 #endif
 	timer_init();
 	socket_init();
+
+	// The web-server uses memory in several threads
+	if( this->m_type != e_core_type::WEB ){
+		add_timer_func_list( memory_return_timer, "memory_return_timer" );
+		add_timer_interval( gettick() + 60 * 1000, memory_return_timer, 0, 0, 60 * 1000 );
+	}
 #endif
 
 	this->set_status( e_core_status::CORE_INITIALIZED );
