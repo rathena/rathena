@@ -11161,7 +11161,7 @@ Body:
     Range: 9
     Hit: Single
     HitCount: 1
-    Duration1: 300000
+    Duration1: 120000
     FixedCastTime: 2000
     CastTimeFlags:
       IgnoreDex: true
