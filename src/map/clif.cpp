@@ -18161,6 +18161,33 @@ void clif_parse_questStateAck( int32 fd, map_session_data* sd ){
 }
 
 
+/// Request for the status of the quests shown in the adventurer guide.
+/// 0bf3 <packet len>.W { <quest id>.L }* (CZ_QUEST_STATUS_REQ)
+/// 0bf4 <packet len>.W { <quest id>.L <completed>.B }* (ZC_QUEST_STATUS_LIST)
+void clif_parse_quest_status( int32 fd, map_session_data* sd ){
+#if PACKETVER_MAIN_NUM >= 20230802
+	const PACKET_CZ_QUEST_STATUS_REQ* p = reinterpret_cast<PACKET_CZ_QUEST_STATUS_REQ*>( RFIFOP( fd, 0 ) );
+	PACKET_ZC_QUEST_STATUS_LIST* reply = reinterpret_cast<PACKET_ZC_QUEST_STATUS_LIST*>( packet_buffer );
+
+	const size_t count = ( p->packetLength - sizeof( *p ) ) / sizeof( p->questIds[0] );
+
+	if( count == 0 ){
+		return;
+	}
+
+	reply->packetType = HEADER_ZC_QUEST_STATUS_LIST;
+	reply->packetLength = static_cast<decltype(reply->packetLength)>( sizeof( *reply ) + count * sizeof( reply->quests[0] ) );
+
+	for( size_t i = 0; i < count; i++ ){
+		reply->quests[i].questId = p->questIds[i];
+		reply->quests[i].state = quest_check( sd, p->questIds[i], HAVEQUEST ) == Q_COMPLETE;
+	}
+
+	clif_send( reply, reply->packetLength, sd, SELF );
+#endif
+}
+
+
 /// Notification about the change of a quest state (ZC_ACTIVE_QUEST).
 /// 02b7 <quest id>.L <active>.B
 void clif_quest_update_status( const map_session_data* sd, int32 quest_id, bool active )
