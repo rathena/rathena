@@ -1,0 +1,50 @@
+name: Setup Build Dependencies
+description: Install the dependencies and compiler required to build rAthena
+
+inputs:
+  compiler:
+    description: Compiler family (gcc or clang)
+    default: 'gcc'
+  version:
+    description: Compiler version (empty to use the preinstalled compiler)
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Install packages
+      shell: bash
+      env:
+        COMPILER: ${{ inputs.compiler }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        PACKAGES=(zlib1g-dev libpcre3-dev)
+
+        case "$COMPILER" in
+          gcc)
+            if [[ -n "$VERSION" ]]; then
+              PACKAGES+=("gcc-$VERSION" "g++-$VERSION")
+            fi
+            ;;
+          clang)
+            # Clang is installed separately using setup-clang.
+            ;;
+          *)
+            echo "Unsupported compiler family: $COMPILER" >&2
+            exit 1
+            ;;
+        esac
+
+        sudo apt-get install -y "${PACKAGES[@]}" || {
+          # Avoid running apt-get update on every build to reduce overhead.
+          # Refresh package lists only if installation fails due to outdated package metadata.
+          sudo apt-get update
+          sudo apt-get install -y "${PACKAGES[@]}"
+        }
+
+    - name: Set up Clang
+      if: inputs.compiler == 'clang' && inputs.version != ''
+      uses: egor-tensin/setup-clang@v1
+      with:
+        version: ${{ inputs.version }}
+        platform: x64

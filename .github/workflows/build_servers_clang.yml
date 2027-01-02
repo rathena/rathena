@@ -13,8 +13,9 @@ on:
   pull_request:
     paths:
       # This workflow should run when
-      # 1) its own workflow configuration file was changed
+      # 1) its own workflow configuration file or a referenced action was changed
       - '.github/workflows/build_servers_clang.yml'
+      - '.github/actions/setup-dependencies/**'
       # 2) a source code file in the src directory was changed
       - 'src/**'
       # 3) a source code file in the 3rdparty directory was changed
@@ -37,11 +38,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Clang
-        uses: egor-tensin/setup-clang@v1
+      - name: Setup Dependencies
+        uses: ./.github/actions/setup-dependencies
         with:
+          compiler: clang
           version: ${{ matrix.clang }}
-          platform: x64
 
       - name: Command - configure
         env:

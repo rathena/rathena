@@ -13,8 +13,9 @@ on:
   pull_request:
     paths:
       # This workflow should run when
-      # 1) its own workflow configuration file was changed
+      # 1) its own workflow configuration file or a referenced action was changed
       - '.github/workflows/analysis_codeql.yml'
+      - '.github/actions/setup-dependencies/**'
       # 2) a source code file in the src directory was changed
       - 'src/**'
       # 3) a source code file in the 3rdparty directory was changed
@@ -58,11 +59,8 @@ jobs:
         run: |
           echo "PRERE=no" >> $GITHUB_ENV
 
-      - name: Install packages
-        # Ubuntu runners already have most of the packages rAthena requires to build.
-        # https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md
-        run: |
-          sudo apt install zlib1g-dev libpcre3-dev
+      - name: Setup Dependencies
+        uses: ./.github/actions/setup-dependencies
 
       # Autobuild attempts to build any compiled languages  (C/C++, C#, or Java).
       # If this step fails, then you should remove it and run the build manually (see below)
