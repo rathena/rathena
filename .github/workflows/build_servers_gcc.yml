@@ -13,8 +13,9 @@ on:
   pull_request:
     paths:
       # This workflow should run when
-      # 1) its own workflow configuration file was changed
+      # 1) its own workflow configuration file or a referenced action was changed
       - '.github/workflows/build_servers_gcc.yml'
+      - '.github/actions/setup-dependencies/**'
       # 2) a source code file in the src directory was changed
       - 'src/**'
       # 3) a source code file in the 3rdparty directory was changed
@@ -39,16 +40,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install packages
-        # Ubuntu runners already have most of the packages rAthena requires to build.
-        # https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md
-        run: |
-          sudo apt install zlib1g-dev libpcre3-dev gcc-${{ matrix.gcc }} g++-${{ matrix.gcc }} || {
-            # Avoid running apt-get update on every build to reduce overhead.
-            # Refresh package lists only if installation fails due to outdated package metadata.
-            sudo apt-get update
-            sudo apt install zlib1g-dev libpcre3-dev gcc-${{ matrix.gcc }} g++-${{ matrix.gcc }}
-          }
+      - name: Setup Dependencies
+        uses: ./.github/actions/setup-dependencies
+        with:
+          compiler: gcc
+          version: ${{ matrix.gcc }}
 
       - name: Command - configure
         env:
