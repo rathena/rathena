@@ -2099,8 +2099,21 @@ DEFINE_PACKET_HEADER(CZ_REQ_REPORT_USER, 0xbe2);
 struct PACKET_CZ_QUEST_STATUS_REQ{
 	int16 packetType;
 	int16 packetLength;
+	uint32 questIds[];
 } __attribute__((packed));
 DEFINE_PACKET_HEADER(CZ_QUEST_STATUS_REQ, 0xbf3);
+
+struct PACKET_ZC_QUEST_STATUS_LIST_sub{
+	uint32 questId;
+	uint8 state;
+} __attribute__((packed));
+
+struct PACKET_ZC_QUEST_STATUS_LIST{
+	int16 packetType;
+	int16 packetLength;
+	PACKET_ZC_QUEST_STATUS_LIST_sub quests[];
+} __attribute__((packed));
+DEFINE_PACKET_HEADER(ZC_QUEST_STATUS_LIST, 0xbf4);
 
 struct PACKET_CZ_MOVE_ITEM_TO_PERSONAL{
 	int16 packetType;
